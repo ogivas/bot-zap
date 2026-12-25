@@ -1,0 +1,6 @@
+{
+  "name": "AtendeZap — Bot de Atendimento WhatsApp com IA",
+  "description": "Bot de atendimento para WhatsApp Cloud API com inteligência artificial, qualificação de leads, agendamento no Google Agenda e transbordo para atendimento humano.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

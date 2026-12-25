@@ -1,0 +1,410 @@
+{
+  "entities": {
+    "WorkspaceConfig": {
+      "title": "WorkspaceConfig",
+      "description": "Configuração da empresa, horário de atendimento e comportamento do bot de WhatsApp.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "segment": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "businessHours": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "workStartHour": {
+          "type": "number"
+        },
+        "workEndHour": {
+          "type": "number"
+        },
+        "slotDurationMinutes": {
+          "type": "number"
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "handoffMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "qualificationQuestions": {
+          "type": "array",
+          "description": "Perguntas essenciais para qualificação de leads (máximo 8)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "companyName",
+        "segment",
+        "description",
+        "businessHours",
+        "workStartHour",
+        "workEndHour",
+        "slotDurationMinutes",
+        "welcomeMessage",
+        "handoffMessage",
+        "qualificationQuestions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KnowledgeItem": {
+      "title": "KnowledgeItem",
+      "description": "Serviço ou pergunta frequente (FAQ) usada pela IA no atendimento.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["service", "faq"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "priceLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "kind",
+        "title",
+        "content",
+        "priceLabel",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Conversa de atendimento com dados de qualificação do lead e status de transbordo/agendamento.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "customerEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "serviceInterest": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "budgetOrUrgency": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["whatsapp_cloud", "simulador"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ia_ativa", "transbordo", "agendado", "encerrado"]
+        },
+        "qualificationStage": {
+          "type": "string",
+          "enum": ["novo", "em_qualificacao", "qualificado"]
+        },
+        "handoffReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "messageCount": {
+          "type": "number"
+        },
+        "scheduledEventId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "scheduledStartIso": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "scheduledSummary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "customerPhone",
+        "customerName",
+        "customerEmail",
+        "companyName",
+        "serviceInterest",
+        "budgetOrUrgency",
+        "notes",
+        "channel",
+        "status",
+        "qualificationStage",
+        "handoffReason",
+        "lastMessagePreview",
+        "messageCount",
+        "scheduledEventId",
+        "scheduledStartIso",
+        "scheduledSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Mensagem individual trocada na conversa entre cliente, IA, atendente humano ou sistema.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["customer", "ai", "human", "system"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "metadataType": {
+          "type": "string",
+          "enum": ["text", "lead_update", "handoff", "booking_proposal", "booking_confirmed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "conversationId",
+        "sender",
+        "text",
+        "metadataType",
+        "createdAt"
+      ]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Agendamento de reunião confirmado ou pendente vinculado ao Google Agenda.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "customerEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "startIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "endIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "googleEventId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "googleHtmlLink": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendente_confirmacao", "confirmado", "cancelado"]
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "conversationId",
+        "customerName",
+        "customerPhone",
+        "customerEmail",
+        "serviceName",
+        "startIso",
+        "endIso",
+        "googleEventId",
+        "googleHtmlLink",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/workspaces/{ownerId}": {
+      "schema": { "$ref": "#/entities/WorkspaceConfig" },
+      "description": "Configuração principal da empresa e do bot para o usuário autenticado."
+    },
+    "/workspaces/{ownerId}/knowledge/{itemId}": {
+      "schema": { "$ref": "#/entities/KnowledgeItem" },
+      "description": "Serviços e perguntas frequentes (FAQs) da empresa."
+    },
+    "/workspaces/{ownerId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Histórico de conversas, qualificação de leads e status de transbordo."
+    },
+    "/workspaces/{ownerId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Mensagens imutáveis dentro de uma conversa."
+    },
+    "/workspaces/{ownerId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Reuniões agendadas e sincronizadas com o Google Agenda."
+    }
+  }
+}

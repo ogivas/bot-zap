@@ -1,0 +1,376 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Hardened Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isVerifiedUser() && request.auth.uid == ownerId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'alexalvesbarbosaadd@gmail.com'
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidQuestionList(listVal) {
+      return listVal is list
+        && listVal.size() <= 8
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 200));
+    }
+
+    // Validation Blueprint: WorkspaceConfig
+    function isValidWorkspace(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'companyName', 'segment', 'description', 'businessHours',
+          'workStartHour', 'workEndHour', 'slotDurationMinutes',
+          'welcomeMessage', 'handoffMessage', 'qualificationQuestions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'companyName', 'segment', 'description', 'businessHours',
+          'workStartHour', 'workEndHour', 'slotDurationMinutes',
+          'welcomeMessage', 'handoffMessage', 'qualificationQuestions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && isValidString(data.companyName, 1, 120)
+        && isValidString(data.segment, 0, 120)
+        && isValidString(data.description, 0, 2000)
+        && isValidString(data.businessHours, 1, 160)
+        && data.workStartHour is int && data.workStartHour >= 0 && data.workStartHour <= 23
+        && data.workEndHour is int && data.workEndHour >= 1 && data.workEndHour <= 24
+        && data.workEndHour > data.workStartHour
+        && data.slotDurationMinutes is int && data.slotDurationMinutes >= 15 && data.slotDurationMinutes <= 180
+        && isValidString(data.welcomeMessage, 1, 1000)
+        && isValidString(data.handoffMessage, 1, 1000)
+        && isValidQuestionList(data.qualificationQuestions)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: KnowledgeItem
+    function isValidKnowledgeItem(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'kind', 'title', 'content', 'priceLabel', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'title', 'content', 'priceLabel', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && data.kind in ['service', 'faq']
+        && isValidString(data.title, 1, 160)
+        && isValidString(data.content, 1, 2000)
+        && isValidString(data.priceLabel, 0, 80)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Conversation
+    function isValidConversation(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'customerPhone', 'customerName', 'customerEmail', 'companyName',
+          'serviceInterest', 'budgetOrUrgency', 'notes', 'channel', 'status',
+          'qualificationStage', 'handoffReason', 'lastMessagePreview', 'messageCount',
+          'scheduledEventId', 'scheduledStartIso', 'scheduledSummary',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'customerPhone', 'customerName', 'customerEmail', 'companyName',
+          'serviceInterest', 'budgetOrUrgency', 'notes', 'channel', 'status',
+          'qualificationStage', 'handoffReason', 'lastMessagePreview', 'messageCount',
+          'scheduledEventId', 'scheduledStartIso', 'scheduledSummary',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && isValidString(data.customerPhone, 1, 40)
+        && isValidString(data.customerName, 1, 120)
+        && isValidString(data.customerEmail, 0, 160)
+        && isValidString(data.companyName, 0, 120)
+        && isValidString(data.serviceInterest, 0, 200)
+        && isValidString(data.budgetOrUrgency, 0, 160)
+        && isValidString(data.notes, 0, 1000)
+        && data.channel in ['whatsapp_cloud', 'simulador']
+        && data.status in ['ia_ativa', 'transbordo', 'agendado', 'encerrado']
+        && data.qualificationStage in ['novo', 'em_qualificacao', 'qualificado']
+        && isValidString(data.handoffReason, 0, 300)
+        && isValidString(data.lastMessagePreview, 0, 300)
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000
+        && isValidString(data.scheduledEventId, 0, 160)
+        && isValidString(data.scheduledStartIso, 0, 64)
+        && isValidString(data.scheduledSummary, 0, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ChatMessage
+    function isValidChatMessage(data, ownerId, conversationId) {
+      return data.keys().hasAll([
+          'ownerId', 'conversationId', 'sender', 'text', 'metadataType', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'conversationId', 'sender', 'text', 'metadataType', 'createdAt'
+        ])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && data.conversationId == conversationId
+        && isValidId(data.conversationId)
+        && data.sender in ['customer', 'ai', 'human', 'system']
+        && isValidString(data.text, 1, 4000)
+        && data.metadataType in ['text', 'lead_update', 'handoff', 'booking_proposal', 'booking_confirmed']
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: Appointment
+    function isValidAppointment(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'conversationId', 'customerName', 'customerPhone', 'customerEmail',
+          'serviceName', 'startIso', 'endIso', 'googleEventId', 'googleHtmlLink',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'conversationId', 'customerName', 'customerPhone', 'customerEmail',
+          'serviceName', 'startIso', 'endIso', 'googleEventId', 'googleHtmlLink',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == ownerId
+        && isValidId(data.ownerId)
+        && isValidString(data.conversationId, 0, 128)
+        && isValidString(data.customerName, 1, 120)
+        && isValidString(data.customerPhone, 0, 40)
+        && isValidString(data.customerEmail, 0, 160)
+        && isValidString(data.serviceName, 1, 160)
+        && isValidString(data.startIso, 1, 64)
+        && isValidString(data.endIso, 1, 64)
+        && isValidString(data.googleEventId, 0, 200)
+        && isValidString(data.googleHtmlLink, 0, 500)
+        && data.status in ['pendente_confirmacao', 'confirmado', 'cancelado']
+        && isValidString(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Admins collection (read-only by self/admin; no client privilege escalation)
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Workspace Root Collection
+    match /workspaces/{ownerId} {
+      allow get: if isValidId(ownerId) && (isOwner(ownerId) || isAdmin());
+      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(ownerId)
+        && request.auth.uid == ownerId
+        && isValidWorkspace(incoming(), ownerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(ownerId)
+        && isValidWorkspace(incoming(), ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(ownerId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'companyName', 'segment', 'description', 'businessHours',
+              'workStartHour', 'workEndHour', 'slotDurationMinutes',
+              'welcomeMessage', 'handoffMessage', 'qualificationQuestions', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      // Subcollection: Knowledge Base (Services & FAQs)
+      match /knowledge/{itemId} {
+        allow get: if isValidId(ownerId) && isValidId(itemId) && (isOwner(ownerId) || isAdmin());
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(ownerId)
+          && isValidId(itemId)
+          && request.auth.uid == ownerId
+          && isValidKnowledgeItem(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(ownerId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(ownerId)
+          && isValidId(itemId)
+          && isValidKnowledgeItem(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isOwner(ownerId) &&
+              exists(/databases/$(database)/documents/workspaces/$(ownerId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'kind', 'title', 'content', 'priceLabel', 'active', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(ownerId) && isValidId(itemId) && (isOwner(ownerId) || isAdmin());
+      }
+
+      // Subcollection: Conversations & Leads
+      match /conversations/{conversationId} {
+        allow get: if isValidId(ownerId) && isValidId(conversationId) && (isOwner(ownerId) || isAdmin());
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(ownerId)
+          && isValidId(conversationId)
+          && request.auth.uid == ownerId
+          && isValidConversation(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(ownerId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(ownerId)
+          && isValidId(conversationId)
+          && isValidConversation(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isOwner(ownerId)
+              && existing().status != 'encerrado'
+              && exists(/databases/$(database)/documents/workspaces/$(ownerId))
+              && (
+                // Action: Update conversation message preview, qualification, or status
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'customerName', 'customerEmail', 'companyName', 'serviceInterest',
+                  'budgetOrUrgency', 'notes', 'status', 'qualificationStage',
+                  'handoffReason', 'lastMessagePreview', 'messageCount', 'updatedAt'
+                ]) ||
+                // Action: Attach confirmed Google Calendar booking
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'scheduledEventId', 'scheduledStartIso', 'scheduledSummary',
+                  'lastMessagePreview', 'messageCount', 'updatedAt'
+                ]) ||
+                // Action: Close conversation
+                (
+                  incoming().status == 'encerrado' &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                )
+              )
+            )
+          );
+
+        allow delete: if isValidId(ownerId) && isValidId(conversationId) && (isOwner(ownerId) || isAdmin());
+
+        // Subcollection: Messages (Append-Only Audit Trail)
+        match /messages/{messageId} {
+          allow get: if isValidId(ownerId) && isValidId(conversationId) && isValidId(messageId) && (isOwner(ownerId) || isAdmin());
+          allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+
+          allow create: if isVerifiedUser()
+            && isValidId(ownerId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && request.auth.uid == ownerId
+            && isValidChatMessage(incoming(), ownerId, conversationId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/workspaces/$(ownerId))
+            && exists(/databases/$(database)/documents/workspaces/$(ownerId)/conversations/$(conversationId));
+
+          allow update: if false;
+          allow delete: if isValidId(ownerId) && isValidId(conversationId) && isValidId(messageId) && (isOwner(ownerId) || isAdmin());
+        }
+      }
+
+      // Subcollection: Appointments (Google Calendar Sync)
+      match /appointments/{appointmentId} {
+        allow get: if isValidId(ownerId) && isValidId(appointmentId) && (isOwner(ownerId) || isAdmin());
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(ownerId)
+          && isValidId(appointmentId)
+          && request.auth.uid == ownerId
+          && isValidAppointment(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(ownerId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(ownerId)
+          && isValidId(appointmentId)
+          && isValidAppointment(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isOwner(ownerId)
+              && existing().status != 'cancelado'
+              && exists(/databases/$(database)/documents/workspaces/$(ownerId))
+              && (
+                // Action: Confirm appointment with Google Calendar event ID
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'googleEventId', 'googleHtmlLink', 'startIso', 'endIso', 'notes', 'updatedAt'
+                ]) ||
+                // Action: Cancel appointment
+                (
+                  incoming().status == 'cancelado' &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                )
+              )
+            )
+          );
+
+        allow delete: if isValidId(ownerId) && isValidId(appointmentId) && (isOwner(ownerId) || isAdmin());
+      }
+    }
+  }
+}
