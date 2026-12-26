@@ -379,6 +379,34 @@ interface ActiveWorkspaceRuntime {
 
 let latestWebhookOwnerRuntime: ActiveWorkspaceRuntime | null = null;
 const incomingWebhookQueues = new Map<string, IncomingWebhookEvent[]>();
+const whatsappSessionHistory = new Map<string, Array<{ sender: 'customer' | 'ai'; text: string }>>();
+const whatsappSessionPref = new Map<string, CustomerChannelPreference>();
+
+const DEFAULT_WEBHOOK_RUNTIME: ActiveWorkspaceRuntime = {
+  ownerUid: 'default-webhook-runtime',
+  config: {
+    ownerId: 'default-webhook-runtime',
+    companyName: 'Atendimento Especializado',
+    segment: 'Serviços e Consultoria Digital',
+    description: 'Atendimento consultivo completo pelo WhatsApp.',
+    businessHours: 'Segunda a Sexta, 09:00 às 18:00',
+    workStartHour: 9,
+    workEndHour: 18,
+    slotDurationMinutes: 30,
+    welcomeMessage: 'Oi! Tudo bem? Como posso te ajudar hoje?',
+    handoffMessage: 'Beleza! Vou passar seu atendimento aqui pro nosso time humano continuar com você.',
+    qualificationQuestions: [],
+  },
+  knowledge: COMPLETE_BOT_PLAYBOOK.map((item, idx) => ({
+    id: `fallback_${idx}`,
+    ownerId: 'default-webhook-runtime',
+    kind: item.kind,
+    title: item.title,
+    priceLabel: item.priceLabel,
+    content: item.content,
+    active: true,
+  })),
+};
 
 function pickRelevantFaqs(
   items: KnowledgeItem[],
@@ -932,49 +960,70 @@ async function sendWhatsAppCloudMessage(
     .filter(Boolean)
     .slice(0, 3);
 
-  const payload =
-    validButtons.length > 0
-      ? {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: sanitizedPhone,
-          type: 'interactive',
-          interactive: {
-            type: 'button',
-            body: { text: text.slice(0, 1024) },
-            action: {
-              buttons: validButtons.map((title, idx) => ({
-                type: 'reply',
-                reply: { id: `btn_${idx + 1}`, title },
-              })),
+  const sendToNumber = async (targetNumber: string): Promise<{ ok: boolean; error?: string; status?: number }> => {
+    const payload =
+      validButtons.length > 0
+        ? {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: targetNumber,
+            type: 'interactive',
+            interactive: {
+              type: 'button',
+              body: { text: text.slice(0, 1024) },
+              action: {
+                buttons: validButtons.map((title, idx) => ({
+                  type: 'reply',
+                  reply: { id: `btn_${idx + 1}`, title },
+                })),
+              },
             },
-          },
-        }
-      : {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: sanitizedPhone,
-          type: 'text',
-          text: {
-            preview_url: false,
-            body: text.slice(0, 4000),
-          },
-        };
+          }
+        : {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: targetNumber,
+            type: 'text',
+            text: {
+              preview_url: false,
+              body: text.slice(0, 4000),
+            },
+          };
 
-  const res = await fetch(`https://graph.facebook.com/v22.0/${encodeURIComponent(phoneNumberId)}/messages`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
+    const res = await fetch(`https://graph.facebook.com/v22.0/${encodeURIComponent(phoneNumberId)}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
 
-  if (!res.ok) {
-    const errBody = await res.text();
-    return { ok: false, error: `Meta Graph API (${res.status}): ${errBody.slice(0, 300)}` };
+    if (!res.ok) {
+      const errBody = await res.text();
+      return { ok: false, status: res.status, error: `Meta Graph API (${res.status}): ${errBody.slice(0, 300)}` };
+    }
+    return { ok: true };
+  };
+
+  const firstTry = await sendToNumber(sanitizedPhone);
+  if (firstTry.ok) return { ok: true };
+
+  // Auto-fix Brazil 9th digit mismatch in WhatsApp Cloud API (e.g. 55618492363 <-> 556198492363)
+  if (sanitizedPhone.startsWith('55') && (sanitizedPhone.length === 12 || sanitizedPhone.length === 13)) {
+    const altPhone =
+      sanitizedPhone.length === 12
+        ? `${sanitizedPhone.slice(0, 4)}9${sanitizedPhone.slice(4)}`
+        : sanitizedPhone[4] === '9'
+          ? `${sanitizedPhone.slice(0, 4)}${sanitizedPhone.slice(5)}`
+          : '';
+    if (altPhone) {
+      const retry = await sendToNumber(altPhone);
+      if (retry.ok) return { ok: true };
+    }
   }
-  return { ok: true };
+
+  return { ok: false, error: firstTry.error };
 }
 
 const TRAIN_RESPONSE_SCHEMA = {
@@ -1375,7 +1424,10 @@ async function startServer() {
         const messages = value?.messages ?? [];
 
         for (const msg of messages) {
-          if (!msg.from || !latestWebhookOwnerRuntime) continue;
+          if (!msg.from) continue;
+
+          // Always respond 24/7 using the synced workspace config, or fall back cleanly after cold starts
+          const runtime = latestWebhookOwnerRuntime ?? DEFAULT_WEBHOOK_RUNTIME;
 
           const fromPhone = msg.from.slice(0, 40);
           const contactName =
@@ -1400,49 +1452,71 @@ async function startServer() {
                 customerText = await transcribeHumanAudio(media.base64, media.mimeType);
               }
             } catch (audioErr) {
-              console.error('Erro ao transcrever áudio recebido no WhatsApp:', audioErr);
+              console.error('[WhatsApp Webhook] Erro ao transcrever áudio recebido:', audioErr);
             }
           }
 
           if (!customerText) continue;
 
+          console.log(`[WhatsApp Webhook] Mensagem recebida de ${fromPhone} (${contactName}): "${customerText.slice(0, 80)}"`);
+
           try {
             const attendant = getAttendantForConversation(fromPhone);
+            const prevHistory = whatsappSessionHistory.get(fromPhone) ?? [];
+            const prevPref = whatsappSessionPref.get(fromPhone) ?? 'undecided';
+
             const botRes = await runBotTurn({
-              ownerUid: latestWebhookOwnerRuntime.ownerUid,
-              config: latestWebhookOwnerRuntime.config,
-              knowledge: latestWebhookOwnerRuntime.knowledge,
-              history: [],
+              ownerUid: runtime.ownerUid,
+              config: runtime.config,
+              knowledge: runtime.knowledge,
+              history: prevHistory,
               customerMessage: customerText,
               currentLead: { customerName: contactName },
-              calendarToken: latestWebhookOwnerRuntime.calendarToken ?? null,
+              calendarToken: runtime.calendarToken ?? null,
               attendant,
+              preferredChannel: prevPref,
             });
 
-            await sendWhatsAppCloudMessage(
+            const updatedHistory = [
+              ...prevHistory,
+              { sender: 'customer' as const, text: customerText },
+              { sender: 'ai' as const, text: botRes.replyText },
+            ].slice(-10);
+            whatsappSessionHistory.set(fromPhone, updatedHistory);
+            whatsappSessionPref.set(fromPhone, botRes.preferredChannel);
+
+            const sendResult = await sendWhatsAppCloudMessage(
               fromPhone,
               `*${attendant.name} - Especialista:*\n${botRes.replyText}`,
               botRes.quickReplies
             );
 
-            const ownerUid = latestWebhookOwnerRuntime.ownerUid;
-            const queue = incomingWebhookQueues.get(ownerUid) ?? [];
-            queue.push({
-              id: msg.id || crypto.randomUUID(),
-              fromPhone,
-              customerName: botRes.leadUpdates.customerName || contactName,
-              customerText,
-              aiReplyText: botRes.replyText,
-              handoffTriggered: botRes.handoffTriggered,
-              handoffReason: botRes.handoffReason,
-              leadUpdates: botRes.leadUpdates,
-              bookingProposal: botRes.bookingProposal,
-              receivedAtIso: new Date().toISOString(),
-            });
-            if (queue.length > 100) queue.shift();
-            incomingWebhookQueues.set(ownerUid, queue);
+            if (sendResult.ok) {
+              console.log(`[WhatsApp Webhook] Resposta enviada com sucesso para ${fromPhone}`);
+            } else {
+              console.error(`[WhatsApp Webhook] Falha ao enviar para ${fromPhone}:`, sendResult.error);
+            }
+
+            if (latestWebhookOwnerRuntime) {
+              const ownerUid = latestWebhookOwnerRuntime.ownerUid;
+              const queue = incomingWebhookQueues.get(ownerUid) ?? [];
+              queue.push({
+                id: msg.id || crypto.randomUUID(),
+                fromPhone,
+                customerName: botRes.leadUpdates.customerName || contactName,
+                customerText,
+                aiReplyText: botRes.replyText,
+                handoffTriggered: botRes.handoffTriggered,
+                handoffReason: botRes.handoffReason,
+                leadUpdates: botRes.leadUpdates,
+                bookingProposal: botRes.bookingProposal,
+                receivedAtIso: new Date().toISOString(),
+              });
+              if (queue.length > 100) queue.shift();
+              incomingWebhookQueues.set(ownerUid, queue);
+            }
           } catch (err) {
-            console.error('Erro ao processar webhook WhatsApp:', err);
+            console.error('[WhatsApp Webhook] Erro ao processar mensagem:', err);
           }
         }
       }
