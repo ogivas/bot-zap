@@ -379,8 +379,13 @@ interface ActiveWorkspaceRuntime {
 
 let latestWebhookOwnerRuntime: ActiveWorkspaceRuntime | null = null;
 const incomingWebhookQueues = new Map<string, IncomingWebhookEvent[]>();
+const unclaimedWebhookQueue: IncomingWebhookEvent[] = [];
 const whatsappSessionHistory = new Map<string, Array<{ sender: 'customer' | 'ai'; text: string }>>();
 const whatsappSessionPref = new Map<string, CustomerChannelPreference>();
+const recentSentByWamid = new Map<
+  string,
+  { toPhone: string; text: string; quickReplies?: string[]; alreadyRetried: boolean }
+>();
 
 const DEFAULT_WEBHOOK_RUNTIME: ActiveWorkspaceRuntime = {
   ownerUid: 'default-webhook-runtime',
@@ -941,8 +946,9 @@ async function runBotTurn(params: {
 async function sendWhatsAppCloudMessage(
   toPhone: string,
   text: string,
-  quickReplies?: string[]
-): Promise<{ ok: boolean; error?: string }> {
+  quickReplies?: string[],
+  skipAltRetry = false
+): Promise<{ ok: boolean; error?: string; messageId?: string; sentTo?: string }> {
   const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
 
@@ -960,7 +966,9 @@ async function sendWhatsAppCloudMessage(
     .filter(Boolean)
     .slice(0, 3);
 
-  const sendToNumber = async (targetNumber: string): Promise<{ ok: boolean; error?: string; status?: number }> => {
+  const sendToNumber = async (
+    targetNumber: string
+  ): Promise<{ ok: boolean; error?: string; status?: number; messageId?: string }> => {
     const payload =
       validButtons.length > 0
         ? {
@@ -1003,14 +1011,17 @@ async function sendWhatsAppCloudMessage(
       const errBody = await res.text();
       return { ok: false, status: res.status, error: `Meta Graph API (${res.status}): ${errBody.slice(0, 300)}` };
     }
-    return { ok: true };
+    const okJson = (await res.json().catch(() => ({}))) as { messages?: Array<{ id?: string }> };
+    return { ok: true, messageId: okJson.messages?.[0]?.id };
   };
 
   const firstTry = await sendToNumber(sanitizedPhone);
-  if (firstTry.ok) return { ok: true };
+  if (firstTry.ok) {
+    return { ok: true, messageId: firstTry.messageId, sentTo: sanitizedPhone };
+  }
 
-  // Auto-fix Brazil 9th digit mismatch in WhatsApp Cloud API (e.g. 55618492363 <-> 556198492363)
-  if (sanitizedPhone.startsWith('55') && (sanitizedPhone.length === 12 || sanitizedPhone.length === 13)) {
+  // Auto-fix synchronous Brazil 9th digit mismatch (e.g. 55618492363 <-> 556198492363)
+  if (!skipAltRetry && sanitizedPhone.startsWith('55') && (sanitizedPhone.length === 12 || sanitizedPhone.length === 13)) {
     const altPhone =
       sanitizedPhone.length === 12
         ? `${sanitizedPhone.slice(0, 4)}9${sanitizedPhone.slice(4)}`
@@ -1019,7 +1030,7 @@ async function sendWhatsAppCloudMessage(
           : '';
     if (altPhone) {
       const retry = await sendToNumber(altPhone);
-      if (retry.ok) return { ok: true };
+      if (retry.ok) return { ok: true, messageId: retry.messageId, sentTo: altPhone };
     }
   }
 
@@ -1393,6 +1404,12 @@ async function startServer() {
         changes?: Array<{
           value?: {
             contacts?: Array<{ profile?: { name?: string }; wa_id?: string }>;
+            statuses?: Array<{
+              id?: string;
+              status?: string;
+              recipient_id?: string;
+              errors?: Array<{ code?: number; title?: string; message?: string; error_data?: { details?: string } }>;
+            }>;
             messages?: Array<{
               id?: string;
               from?: string;
@@ -1421,7 +1438,50 @@ async function startServer() {
       for (const change of entry.changes ?? []) {
         const value = change.value;
         const contacts = value?.contacts ?? [];
+        const statuses = value?.statuses ?? [];
         const messages = value?.messages ?? [];
+
+        // Track async delivery statuses from Meta & auto-retry Brazil 9th-digit delivery failures!
+        for (const st of statuses) {
+          if (st.status === 'failed') {
+            const errInfo = (st.errors ?? [])
+              .map((e) => `#${e.code ?? '?'} ${e.title ?? ''} ${e.error_data?.details ?? e.message ?? ''}`.trim())
+              .join(' | ');
+            console.error(
+              `[WhatsApp Delivery FAILED] para=${st.recipient_id ?? '?'} id=${st.id ?? '?'} erro=${errInfo || 'desconhecido'}`
+            );
+
+            const sentRecord = st.id ? recentSentByWamid.get(st.id) : undefined;
+            if (sentRecord && !sentRecord.alreadyRetried) {
+              const p = sentRecord.toPhone.replace(/[^\d]/g, '');
+              if (p.startsWith('55') && (p.length === 12 || p.length === 13)) {
+                const altPhone =
+                  p.length === 12
+                    ? `${p.slice(0, 4)}9${p.slice(4)}`
+                    : p[4] === '9'
+                      ? `${p.slice(0, 4)}${p.slice(5)}`
+                      : '';
+                if (altPhone) {
+                  sentRecord.alreadyRetried = true;
+                  console.log(`[WhatsApp Delivery RETRY] Reenviando com formato alternativo BR: ${altPhone}`);
+                  const retryRes = await sendWhatsAppCloudMessage(
+                    altPhone,
+                    sentRecord.text,
+                    sentRecord.quickReplies,
+                    true
+                  );
+                  if (retryRes.ok) {
+                    console.log(`[WhatsApp Delivery RETRY] Reenvio aceito pela Meta para ${altPhone}`);
+                  } else {
+                    console.error(`[WhatsApp Delivery RETRY] Falha no reenvio para ${altPhone}:`, retryRes.error);
+                  }
+                }
+              }
+            }
+          } else if (st.status === 'delivered') {
+            console.log(`[WhatsApp Delivery OK] Entregue no WhatsApp de ${st.recipient_id ?? '?'}`);
+          }
+        }
 
         for (const msg of messages) {
           if (!msg.from) continue;
@@ -1485,35 +1545,52 @@ async function startServer() {
             whatsappSessionHistory.set(fromPhone, updatedHistory);
             whatsappSessionPref.set(fromPhone, botRes.preferredChannel);
 
+            const formattedReply = `*${attendant.name} - Especialista:*\n${botRes.replyText}`;
             const sendResult = await sendWhatsAppCloudMessage(
               fromPhone,
-              `*${attendant.name} - Especialista:*\n${botRes.replyText}`,
+              formattedReply,
               botRes.quickReplies
             );
 
             if (sendResult.ok) {
-              console.log(`[WhatsApp Webhook] Resposta enviada com sucesso para ${fromPhone}`);
+              if (sendResult.messageId) {
+                if (recentSentByWamid.size > 200) recentSentByWamid.clear();
+                recentSentByWamid.set(sendResult.messageId, {
+                  toPhone: sendResult.sentTo || fromPhone,
+                  text: formattedReply,
+                  quickReplies: botRes.quickReplies,
+                  alreadyRetried: false,
+                });
+              }
+              console.log(
+                `[WhatsApp Webhook] Resposta aceita pela Meta para ${sendResult.sentTo || fromPhone} (id=${sendResult.messageId || '?'})`
+              );
             } else {
               console.error(`[WhatsApp Webhook] Falha ao enviar para ${fromPhone}:`, sendResult.error);
             }
 
+            const eventItem: IncomingWebhookEvent = {
+              id: msg.id || crypto.randomUUID(),
+              fromPhone,
+              customerName: botRes.leadUpdates.customerName || contactName,
+              customerText,
+              aiReplyText: botRes.replyText,
+              handoffTriggered: botRes.handoffTriggered,
+              handoffReason: botRes.handoffReason,
+              leadUpdates: botRes.leadUpdates,
+              bookingProposal: botRes.bookingProposal,
+              receivedAtIso: new Date().toISOString(),
+            };
+
             if (latestWebhookOwnerRuntime) {
               const ownerUid = latestWebhookOwnerRuntime.ownerUid;
               const queue = incomingWebhookQueues.get(ownerUid) ?? [];
-              queue.push({
-                id: msg.id || crypto.randomUUID(),
-                fromPhone,
-                customerName: botRes.leadUpdates.customerName || contactName,
-                customerText,
-                aiReplyText: botRes.replyText,
-                handoffTriggered: botRes.handoffTriggered,
-                handoffReason: botRes.handoffReason,
-                leadUpdates: botRes.leadUpdates,
-                bookingProposal: botRes.bookingProposal,
-                receivedAtIso: new Date().toISOString(),
-              });
+              queue.push(eventItem);
               if (queue.length > 100) queue.shift();
               incomingWebhookQueues.set(ownerUid, queue);
+            } else {
+              unclaimedWebhookQueue.push(eventItem);
+              if (unclaimedWebhookQueue.length > 100) unclaimedWebhookQueue.shift();
             }
           } catch (err) {
             console.error('[WhatsApp Webhook] Erro ao processar mensagem:', err);
@@ -1577,9 +1654,10 @@ async function startServer() {
     verifyFirebaseIdToken,
     (req: AuthenticatedRequest, res: Response) => {
       const uid = req.authUid!;
-      const events = incomingWebhookQueues.get(uid) ?? [];
+      const owned = incomingWebhookQueues.get(uid) ?? [];
       incomingWebhookQueues.set(uid, []);
-      res.json({ events });
+      const unclaimed = unclaimedWebhookQueue.splice(0, unclaimedWebhookQueue.length);
+      res.json({ events: [...unclaimed, ...owned] });
     }
   );
 
