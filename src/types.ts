@@ -17,6 +17,113 @@ export type MessageMetadataType =
 
 export type AppointmentStatus = 'pendente_confirmacao' | 'confirmado' | 'cancelado';
 
+// =========================================================================
+// Multi-Tenant SaaS, Billing & Super Admin Types
+// =========================================================================
+
+export const SUPER_ADMIN_EMAIL = 'alexalvesbarbosaadd@gmail.com';
+
+export type TenantStatus = 'trial' | 'active' | 'expired' | 'pending' | 'blocked';
+
+export type UserRole = 'super_admin' | 'tenant_admin';
+
+export type BillingPeriodDays = 15 | 30 | 90 | 365;
+
+export type BillingMethod = 'pix' | 'card_recurring' | 'card_once';
+
+export interface PlatformBillingConfig {
+  trialDays: number;
+  price15d: number;
+  price30d: number;
+  price90d: number;
+  price365d: number;
+  plansTitle: string;
+  plansSubtitle: string;
+  supportWhatsapp: string;
+  updatedAt?: unknown;
+}
+
+export const DEFAULT_PLATFORM_BILLING_CONFIG: PlatformBillingConfig = {
+  trialDays: 7,
+  price15d: 49.9,
+  price30d: 89.9,
+  price90d: 229.9,
+  price365d: 799.9,
+  plansTitle: 'Planos AtendeZap',
+  plansSubtitle:
+    'Atendimento automático no WhatsApp 24h com IA, voz natural masculina, treinamento rápido e Google Agenda.',
+  supportWhatsapp: '5561998492363',
+};
+
+export interface TenantRecord {
+  tenantId: string;
+  ownerUid: string;
+  ownerEmail: string;
+  companyName: string;
+  responsibleName: string;
+  whatsappPhone: string;
+  cityState: string;
+  cnpj: string;
+  notes: string;
+  status: TenantStatus;
+  planLabel: string;
+  accessExpiresAtMs: number;
+  unlimitedAccess: boolean;
+  blockedReason: string;
+  mpSubscriptionId: string;
+  mpSubscriptionStatus: '' | 'authorized' | 'cancelled' | 'paused';
+  lastPaymentId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserMembership {
+  uid: string;
+  email: string;
+  tenantId: string;
+  role: UserRole;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CompanyRegistrationInput {
+  companyName: string;
+  responsibleName: string;
+  whatsappPhone: string;
+  cityState: string;
+  cnpj: string;
+  notes: string;
+}
+
+export interface BillingCheckoutResponse {
+  orderId: string;
+  method: BillingMethod;
+  periodDays: BillingPeriodDays;
+  amount: number;
+  externalReference: string;
+  status: string;
+  mpPaymentId?: string;
+  mpPreapprovalId?: string;
+  qrCode?: string;
+  qrCodeBase64?: string;
+  ticketUrl?: string;
+  checkoutUrl?: string;
+  expiresAt?: string;
+}
+
+export interface BillingStatusResponse {
+  approved: boolean;
+  status: string;
+  mpPaymentId: string;
+  mpSubscriptionId: string;
+  periodDays: BillingPeriodDays;
+  amount: number;
+}
+
+// =========================================================================
+// Workspace Operational Types (Isolated per tenantId)
+// =========================================================================
+
 export interface WorkspaceConfig {
   ownerId: string;
   companyName: string;
@@ -192,6 +299,14 @@ export interface TimeSlot {
 
 export const FIELD_LIMITS = {
   companyName: 120,
+  responsibleName: 120,
+  whatsappPhone: 40,
+  cityState: 100,
+  cnpj: 32,
+  planLabel: 80,
+  blockedReason: 300,
+  plansTitle: 120,
+  plansSubtitle: 400,
   segment: 120,
   description: 2000,
   businessHours: 160,

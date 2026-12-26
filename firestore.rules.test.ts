@@ -1,127 +1,127 @@
 /**
- * Firestore Security Rules TDD Specification (Dirty Dozen Verification Matrix)
- * Verifies every invariant defined in security_spec.md against firestore.rules.
+ * Phase 0 TDD Security Rules Verification Spec for AtendeZap Multi-Tenant SaaS.
+ * Documents the Dirty Dozen attack payloads expected to return PERMISSION_DENIED.
  */
 
-export interface DirtyDozenCase {
-  id: number;
-  name: string;
+export interface SecurityTestCase {
+  id: string;
+  description: string;
+  actor: { uid: string; email: string; emailVerified: boolean };
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
   path: string;
-  actor: { uid: string; email: string; email_verified: boolean } | null;
   payload?: Record<string, unknown>;
   expected: 'PERMISSION_DENIED';
 }
 
-export const dirtyDozenTestCases: DirtyDozenCase[] = [
+export const DIRTY_DOZEN_SECURITY_TESTS: SecurityTestCase[] = [
   {
-    id: 1,
-    name: 'Cross-Tenant PII Read',
-    operation: 'get',
-    path: '/workspaces/userA/conversations/conv1',
-    actor: { uid: 'userB', email: 'b@example.com', email_verified: true },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 2,
-    name: 'Unverified Email Admin Spoofing',
+    id: 'DD-01',
+    description: 'Regular tenant attempts to modify global platform billing prices',
+    actor: { uid: 'user_a', email: 'buyer@empresa.com', emailVerified: true },
     operation: 'update',
-    path: '/workspaces/userA/conversations/conv1',
-    actor: { uid: 'attacker', email: 'alexalvesbarbosaadd@gmail.com', email_verified: false },
-    payload: { status: 'ia_ativa' },
+    path: '/platformConfig/billing',
+    payload: { price30d: 1, trialDays: 999 },
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 3,
-    name: 'Identity Spoofing on Create',
-    operation: 'create',
-    path: '/workspaces/userA/conversations/conv2',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { ownerId: 'userB', customerName: 'Cliente' },
+    id: 'DD-02',
+    description: 'Tenant A attempts to read Tenant B conversations',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
+    operation: 'get',
+    path: '/workspaces/tenant_b/conversations/conv_1',
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 4,
-    name: 'Shadow Ghost Field Injection',
-    operation: 'create',
-    path: '/workspaces/userA/knowledge/k1',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { ownerId: 'userA', kind: 'faq', title: 'T', content: 'C', priceLabel: '', active: true, ghostField: true },
+    id: 'DD-03',
+    description: 'Tenant A attempts to list Tenant B knowledge base',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
+    operation: 'list',
+    path: '/workspaces/tenant_b/knowledge',
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 5,
-    name: 'Orphaned Message Write Without Parent Conversation',
+    id: 'DD-04',
+    description: 'Regular user attempts to self-assign super_admin role in userMemberships',
+    actor: { uid: 'attacker', email: 'evil@test.com', emailVerified: true },
     operation: 'create',
-    path: '/workspaces/userA/conversations/missingConv/messages/m1',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { ownerId: 'userA', conversationId: 'missingConv', sender: 'customer', text: 'Oi', metadataType: 'text' },
+    path: '/userMemberships/attacker',
+    payload: { uid: 'attacker', email: 'evil@test.com', tenantId: 'ten_1', role: 'super_admin' },
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 6,
-    name: 'ID Poisoning Attack',
+    id: 'DD-05',
+    description: 'Attacker attempts to bind membership to another owner tenantId',
+    actor: { uid: 'attacker', email: 'evil@test.com', emailVerified: true },
     operation: 'create',
-    path: '/workspaces/userA/knowledge/invalid$id..!',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { ownerId: 'userA', kind: 'service', title: 'S', content: 'Desc', priceLabel: '', active: true },
+    path: '/userMemberships/attacker',
+    payload: { uid: 'attacker', email: 'evil@test.com', tenantId: 'tenant_victim', role: 'tenant_admin' },
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 7,
-    name: 'Array Overflow Attack (> 8 qualificationQuestions)',
+    id: 'DD-06',
+    description: 'New tenant attempts to self-grant unlimitedAccess on registration',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
     operation: 'create',
-    path: '/workspaces/userA',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
+    path: '/tenants/ten_a',
+    payload: { tenantId: 'ten_a', ownerUid: 'user_a', unlimitedAccess: true, status: 'active' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-07',
+    description: 'New tenant attempts to forge a 10-year trial expiration timestamp',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
+    operation: 'create',
+    path: '/tenants/ten_a',
     payload: {
-      ownerId: 'userA',
-      companyName: 'Empresa',
-      qualificationQuestions: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+      tenantId: 'ten_a',
+      ownerUid: 'user_a',
+      status: 'trial',
+      accessExpiresAtMs: Date.now() + 3650 * 86_400_000,
     },
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 8,
-    name: 'Value Poisoning on Allowed Update Key',
+    id: 'DD-08',
+    description: 'Manually blocked tenant attempts to reactivate itself',
+    actor: { uid: 'user_blocked', email: 'blocked@empresa.com', emailVerified: true },
     operation: 'update',
-    path: '/workspaces/userA/conversations/conv1',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { customerName: 'X'.repeat(500) },
+    path: '/tenants/ten_blocked',
+    payload: { status: 'active', blockedReason: '' },
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 9,
-    name: 'Client Timestamp Forgery',
-    operation: 'create',
-    path: '/workspaces/userA/conversations/conv1/messages/m2',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { ownerId: 'userA', conversationId: 'conv1', sender: 'ai', text: 'Oi', metadataType: 'text', createdAt: '2020-01-01T00:00:00Z' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 10,
-    name: 'Terminal State Bypass on Encerrado Conversation',
+    id: 'DD-09',
+    description: 'Tenant attempts shadow field injection on tenant document',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
     operation: 'update',
-    path: '/workspaces/userA/conversations/closedConv',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { status: 'ia_ativa' },
+    path: '/tenants/ten_a',
+    payload: { companyName: 'Acme', isSuperAdmin: true },
     expected: 'PERMISSION_DENIED',
   },
   {
-    id: 11,
-    name: 'Immutable Field Tampering (ownerId)',
-    operation: 'update',
-    path: '/workspaces/userA/appointments/apt1',
-    actor: { uid: 'userA', email: 'a@example.com', email_verified: true },
-    payload: { ownerId: 'userB' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 12,
-    name: 'Blanket List Query Scraping by Non-Owner',
+    id: 'DD-10',
+    description: 'Unverified email spoofing Super Admin attempts to list all tenants',
+    actor: { uid: 'spoof', email: 'alexalvesbarbosaadd@gmail.com', emailVerified: false },
     operation: 'list',
-    path: '/workspaces/userA/conversations',
-    actor: { uid: 'userB', email: 'b@example.com', email_verified: true },
+    path: '/tenants',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-11',
+    description: 'ID poisoning attempt with path traversal characters',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
+    operation: 'create',
+    path: '/tenants/..%2Fadmin',
+    payload: { tenantId: '../admin' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-12',
+    description: 'Client-forged createdAt timestamp not matching server request.time',
+    actor: { uid: 'user_a', email: 'a@empresa.com', emailVerified: true },
+    operation: 'create',
+    path: '/workspaces/ten_a/knowledge/kb_1',
+    payload: { ownerId: 'ten_a', createdAt: '2020-01-01T00:00:00Z' },
     expected: 'PERMISSION_DENIED',
   },
 ];

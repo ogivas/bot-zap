@@ -153,3 +153,49 @@ export async function sendWhatsAppHumanReply(toPhone: string, text: string): Pro
     body: JSON.stringify({ toPhone, text }),
   });
 }
+
+export async function fetchBillingConfigStatus(): Promise<{ configured: boolean }> {
+  return apiFetch<{ configured: boolean }>('/api/billing/config-status');
+}
+
+export async function createBillingCheckout(params: {
+  tenantId: string;
+  periodDays: 15 | 30 | 90 | 365;
+  method: 'pix' | 'card_recurring' | 'card_once';
+  amount: number;
+  planTitle: string;
+  payerEmail: string;
+  payerName: string;
+}): Promise<import('../types.ts').BillingCheckoutResponse> {
+  return apiFetch<import('../types.ts').BillingCheckoutResponse>('/api/billing/checkout', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function checkBillingStatus(params: {
+  method: 'pix' | 'card_recurring' | 'card_once';
+  tenantId: string;
+  paymentId?: string;
+  preapprovalId?: string;
+  externalReference?: string;
+}): Promise<import('../types.ts').BillingStatusResponse> {
+  const qs = new URLSearchParams();
+  qs.set('method', params.method);
+  qs.set('tenantId', params.tenantId);
+  if (params.paymentId) qs.set('paymentId', params.paymentId);
+  if (params.preapprovalId) qs.set('preapprovalId', params.preapprovalId);
+  if (params.externalReference) qs.set('externalReference', params.externalReference);
+  return apiFetch<import('../types.ts').BillingStatusResponse>(`/api/billing/status?${qs.toString()}`);
+}
+
+export async function cancelBillingSubscription(params: {
+  preapprovalId: string;
+  tenantId: string;
+}): Promise<{ cancelled: boolean }> {
+  return apiFetch<{ cancelled: boolean }>('/api/billing/cancel-subscription', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+

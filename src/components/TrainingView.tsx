@@ -330,17 +330,17 @@ export function TrainingView({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left 7 cols: Conversational Training Chat */}
-      <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col h-[760px]">
-        <div className="px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+      <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col h-[760px]">
+        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <GraduationCap className="w-5 h-5" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 truncate">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
                 Conversar para treinar sua IA
               </h2>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 Explique cenários do seu jeito · ela aprende na hora e adapta a fala naturalmente
               </p>
             </div>
@@ -349,7 +349,7 @@ export function TrainingView({
           <button
             type="button"
             onClick={onGoToSimulator}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 rounded-xl transition-colors whitespace-nowrap shrink-0"
           >
             <Smartphone className="w-3.5 h-3.5" />
             Testar no Simulador
@@ -357,7 +357,7 @@ export function TrainingView({
         </div>
 
         {/* Chat Stream */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/40">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/40 dark:bg-slate-950/50">
           {chat.map((msg) => {
             const isOwner = msg.role === 'owner';
             return (
@@ -369,12 +369,12 @@ export function TrainingView({
                   className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                     isOwner
                       ? 'bg-emerald-700 text-white rounded-tr-sm'
-                      : 'bg-white border border-slate-200/80 text-slate-800 rounded-tl-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-sm'
                   }`}
                 >
                   <p
                     className={`text-xs font-semibold mb-1 ${
-                      isOwner ? 'text-emerald-100' : 'text-slate-500'
+                      isOwner ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {isOwner ? 'Você (Dono)' : 'IA em treinamento'}
@@ -388,31 +388,31 @@ export function TrainingView({
                     {msg.savedRules.map((rule, idx) => (
                       <div
                         key={`${msg.id}_rule_${idx}`}
-                        className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-4 space-y-2 text-xs"
+                        className="bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 rounded-xl p-4 space-y-2 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-emerald-950 flex items-center gap-1.5">
-                            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span className="font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             Regra salva: {rule.title}
                           </span>
-                          <span className="text-emerald-700 font-medium whitespace-nowrap">
+                          <span className="text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
                             Ativa agora
                           </span>
                         </div>
-                        <p className="text-slate-700 leading-relaxed">{rule.content}</p>
+                        <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{rule.content}</p>
                         {rule.sampleReply && (
-                          <div className="pt-2 border-t border-emerald-200/70">
-                            <p className="text-slate-500 font-medium mb-0.5">
+                          <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-800/60">
+                            <p className="text-slate-500 dark:text-slate-400 font-medium mb-0.5">
                               Exemplo de como vou responder pra cliente:
                             </p>
-                            <p className="text-slate-900 italic">"{rule.sampleReply}"</p>
+                            <p className="text-slate-900 dark:text-white italic">&quot;{rule.sampleReply}&quot;</p>
                           </div>
                         )}
                         <div className="pt-1 flex items-center gap-4">
                           <button
                             type="button"
                             onClick={onGoToSimulator}
-                            className="text-emerald-800 hover:text-emerald-950 font-semibold underline"
+                            className="text-emerald-800 dark:text-emerald-300 hover:text-emerald-950 dark:hover:text-emerald-200 font-semibold underline"
                           >
                             Testar agora no Simulador
                           </button>
@@ -420,7 +420,7 @@ export function TrainingView({
                             <button
                               type="button"
                               onClick={() => void removeKnowledgeItem(ownerId, rule.knowledgeId!)}
-                              className="text-slate-500 hover:text-red-600 font-medium"
+                              className="text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 font-medium"
                             >
                               Desfazer regra
                             </button>
@@ -436,7 +436,7 @@ export function TrainingView({
 
           {sending && (
             <div className="flex justify-start">
-              <div className="bg-white border border-slate-200/80 rounded-2xl rounded-tl-sm px-4 py-2.5 text-xs font-medium text-emerald-700">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl rounded-tl-sm px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                 Entendendo e salvando seu treinamento...
               </div>
             </div>
@@ -444,8 +444,8 @@ export function TrainingView({
 
           {/* Quick-teach starter examples */}
           {chat.length <= 2 && (
-            <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
-              <p className="text-xs font-semibold text-slate-600">
+            <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Exemplos prontos para testar o treinamento com 1 clique:
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -455,10 +455,10 @@ export function TrainingView({
                     type="button"
                     disabled={sending || isTranscribing}
                     onClick={() => void sendTrainingInstruction(item.text)}
-                    className="text-left p-3 rounded-xl bg-white border border-slate-200/80 hover:border-emerald-400 hover:bg-emerald-50/40 transition-colors space-y-1 disabled:opacity-50"
+                    className="text-left p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 transition-colors space-y-1 disabled:opacity-50"
                   >
-                    <p className="text-xs font-bold text-slate-900">{item.label}</p>
-                    <p className="text-xs text-slate-500 line-clamp-2">{item.text}</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">{item.label}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{item.text}</p>
                   </button>
                 ))}
               </div>
@@ -469,18 +469,18 @@ export function TrainingView({
         </div>
 
         {errorMsg && (
-          <div className="px-4 py-2.5 bg-red-50 border-t border-red-200 text-xs text-red-700">
+          <div className="px-4 py-2.5 bg-red-50 dark:bg-red-950/40 border-t border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300">
             {errorMsg}
           </div>
         )}
 
         {/* Composer with Mic Dictation */}
         {isRecording ? (
-          <div className="p-3.5 border-t border-slate-200 bg-emerald-50 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm font-semibold text-emerald-950">
+          <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm font-semibold text-emerald-950 dark:text-emerald-100">
               <Mic className="w-4 h-4 text-red-600" />
               <span>Gravando instrução...</span>
-              <span className="font-mono tabular-nums text-emerald-700">
+              <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                 0:{String(recordSeconds).padStart(2, '0')}
               </span>
             </div>
@@ -488,7 +488,7 @@ export function TrainingView({
               <button
                 type="button"
                 onClick={() => handleStopRecording(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Cancelar
@@ -509,7 +509,7 @@ export function TrainingView({
               e.preventDefault();
               void sendTrainingInstruction(input);
             }}
-            className="p-3.5 border-t border-slate-200 bg-white flex items-center gap-2"
+            className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2"
           >
             <input
               type="text"
@@ -521,7 +521,7 @@ export function TrainingView({
                   ? 'Transcrevendo sua instrução...'
                   : 'Ex: Quando o cliente disser que não recebeu o acesso, pergunte o e-mail...'
               }
-              className="flex-1 px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
+              className="flex-1 px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white dark:focus:bg-slate-800"
             />
             <button
               type="button"
@@ -529,7 +529,7 @@ export function TrainingView({
               disabled={sending || isTranscribing}
               title="Falar instrução pelo microfone"
               aria-label="Falar instrução pelo microfone"
-              className="inline-flex items-center justify-center w-10 h-10 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors shrink-0 disabled:opacity-50"
+              className="inline-flex items-center justify-center w-10 h-10 text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 rounded-xl transition-colors shrink-0 disabled:opacity-50"
             >
               <Mic className="w-4 h-4" />
             </button>
@@ -546,17 +546,17 @@ export function TrainingView({
       </section>
 
       {/* Right 5 cols: Active Trained & Auto-Learned Rules Library */}
-      <section className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 flex flex-col h-[760px]">
-        <div className="space-y-3 pb-4 border-b border-slate-200/80">
+      <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 flex flex-col h-[760px]">
+        <div className="space-y-3 pb-4 border-b border-slate-200/80 dark:border-slate-800">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Memória treinada da IA</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                <span className="font-mono tabular-nums font-semibold text-slate-700">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Memória treinada da IA</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
                   {trainedItems.filter((i) => i.active).length}
                 </span>{' '}
                 regras suas ·{' '}
-                <span className="font-mono tabular-nums font-semibold text-slate-700">
+                <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
                   {learnedItems.filter((i) => i.active).length}
                 </span>{' '}
                 aprendidas nos atendimentos
@@ -565,14 +565,14 @@ export function TrainingView({
           </div>
 
           {/* Interactive segmented filter */}
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
             <button
               type="button"
               onClick={() => setFilter('trained')}
               className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                 filter === 'trained'
-                  ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Ensinadas ({trainedItems.length})
@@ -582,8 +582,8 @@ export function TrainingView({
               onClick={() => setFilter('learned')}
               className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                 filter === 'learned'
-                  ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Aprendidas ({learnedItems.length})
@@ -593,8 +593,8 @@ export function TrainingView({
               onClick={() => setFilter('all')}
               className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                 filter === 'all'
-                  ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Todas ({trainedItems.length + learnedItems.length})
@@ -608,23 +608,23 @@ export function TrainingView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar cenário treinado..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
+              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white dark:focus:bg-slate-800"
             />
           </div>
         </div>
 
         {/* Rules list */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 mt-2">
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 mt-2">
           {visibleLibrary.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-2">
-              <p className="text-sm font-semibold text-slate-800">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 {searchQuery
                   ? 'Nenhuma regra encontrada para essa busca'
                   : filter === 'learned'
                     ? 'Nenhum aprendizado automático salvo ainda'
                     : 'Você ainda não treinou nenhuma regra personalizada'}
               </p>
-              <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed">
                 {filter === 'learned'
                   ? 'Conforme o bot conversa com clientes no Simulador ou WhatsApp, novos cenários úteis aparecem aqui.'
                   : 'Mande uma mensagem no chat ao lado explicando o que o bot deve responder em qualquer situação.'}
@@ -643,19 +643,19 @@ export function TrainingView({
                         type="text"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="w-full px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full px-3 py-1.5 text-xs font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                       <textarea
                         rows={4}
                         value={editContent}
                         onChange={(e) => setEditContent(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                       <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                         >
                           <X className="w-3.5 h-3.5" />
                           Cancelar
@@ -677,13 +677,21 @@ export function TrainingView({
                         <div className="min-w-0">
                           <h4
                             className={`text-xs font-bold ${
-                              item.active ? 'text-slate-900' : 'text-slate-400 line-through'
+                              item.active
+                                ? 'text-slate-900 dark:text-white'
+                                : 'text-slate-400 dark:text-slate-500 line-through'
                             }`}
                           >
                             {cleanRuleTitle(item.title)}
                           </h4>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
-                            <span className={isTrained ? 'text-emerald-700 font-medium' : 'text-indigo-700 font-medium'}>
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <span
+                              className={
+                                isTrained
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                                  : 'text-indigo-700 dark:text-indigo-400 font-medium'
+                              }
+                            >
                               {isTrained ? 'Ensinado por você' : 'Aprendido em atendimento'}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -699,7 +707,7 @@ export function TrainingView({
                             }
                             title={item.active ? 'Pausar regra' : 'Reativar regra'}
                             aria-label={item.active ? 'Pausar regra' : 'Reativar regra'}
-                            className="p-1.5 text-slate-500 hover:text-emerald-700 rounded-lg hover:bg-slate-100 transition-colors"
+                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                           >
                             {item.active ? (
                               <PauseCircle className="w-4 h-4" />
@@ -712,7 +720,7 @@ export function TrainingView({
                             onClick={() => startInlineEdit(item)}
                             title="Editar regra"
                             aria-label="Editar regra"
-                            className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
@@ -721,7 +729,7 @@ export function TrainingView({
                             onClick={() => void removeKnowledgeItem(ownerId, item.id)}
                             title="Excluir regra"
                             aria-label="Excluir regra"
-                            className="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors"
+                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -729,7 +737,9 @@ export function TrainingView({
                       </div>
                       <p
                         className={`text-xs leading-relaxed whitespace-pre-wrap ${
-                          item.active ? 'text-slate-600' : 'text-slate-400'
+                          item.active
+                            ? 'text-slate-600 dark:text-slate-300'
+                            : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         {item.content}

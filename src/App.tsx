@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Calendar,
+  CreditCard,
   GraduationCap,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
+  Moon,
   Settings,
+  ShieldCheck,
   Smartphone,
+  Sun,
   X,
 } from 'lucide-react';
 import {
@@ -16,6 +20,7 @@ import {
   googleSignIn,
   initAuth,
   logout,
+  reconnectGoogleCalendar,
 } from './services/firebase.ts';
 import {
   appendChatMessage,
@@ -30,6 +35,14 @@ import {
   updateConversation,
 } from './services/firestoreData.ts';
 import {
+  computeEffectiveTenantStatus,
+  fetchPlatformBillingConfig,
+  isSuperAdminEmail,
+  registerCompanyTenant,
+  resolveUserTenantAccess,
+  subscribeTenantDoc,
+} from './services/tenantData.ts';
+import {
   AuthExpiredError,
   createCalendarEvent,
   deleteCalendarEvent,
@@ -39,30 +52,46 @@ import {
   syncWhatsAppConfig,
 } from './services/api.ts';
 import { loadProfileAvatar, saveProfileAvatar } from './services/avatarStorage.ts';
+import { useTheme } from './hooks/useTheme.ts';
 import {
   ConfirmCalendarModal,
   type CalendarConfirmationRequest,
 } from './components/ConfirmCalendarModal.tsx';
 import { SignedOutLanding } from './components/SignedOutLanding.tsx';
+import { AccessLockoutModal } from './components/AccessLockoutModal.tsx';
+import { PlansBillingModal } from './components/PlansBillingModal.tsx';
+import { SuperAdminView } from './components/SuperAdminView.tsx';
 import { OverviewView } from './components/OverviewView.tsx';
 import { ConversationsView } from './components/ConversationsView.tsx';
 import { SimulatorView } from './components/SimulatorView.tsx';
 import { TrainingView } from './components/TrainingView.tsx';
 import { CalendarView } from './components/CalendarView.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
-import type {
-  Appointment,
-  BookingProposal,
-  Conversation,
-  GoogleCalendarEvent,
-  KnowledgeItem,
-  WhatsAppCloudStatus,
-  WorkspaceConfig,
+import {
+  DEFAULT_PLATFORM_BILLING_CONFIG,
+  type Appointment,
+  type BillingMethod,
+  type BookingProposal,
+  type CompanyRegistrationInput,
+  type Conversation,
+  type GoogleCalendarEvent,
+  type KnowledgeItem,
+  type PlatformBillingConfig,
+  type TenantRecord,
+  type WhatsAppCloudStatus,
+  type WorkspaceConfig,
 } from './types.ts';
 
-type NavTab = 'overview' | 'conversations' | 'simulator' | 'training' | 'calendar' | 'settings';
+type NavTab =
+  | 'overview'
+  | 'conversations'
+  | 'simulator'
+  | 'training'
+  | 'calendar'
+  | 'settings'
+  | 'admin';
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
+const BASE_NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
   { id: 'conversations', label: 'Conversas', icon: MessageSquare },
   { id: 'simulator', label: 'Simulador WhatsApp', icon: Smartphone },
@@ -72,17 +101,33 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard
 ];
 
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
+
+  // Auth & Multi-Tenant SaaS state
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [needsAuth, setNeedsAuth] = useState(true);
   const [user, setUser] = useState<User | null>(null);
+  const [tenant, setTenant] = useState<TenantRecord | null>(null);
+  const [isResolvingTenant, setIsResolvingTenant] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // Platform billing config & Mercado Pago modal
+  const [platformConfig, setPlatformConfig] = useState<PlatformBillingConfig>(
+    DEFAULT_PLATFORM_BILLING_CONFIG
+  );
+  const [plansModalOpen, setPlansModalOpen] = useState(false);
+  const [billingReturnRef, setBillingReturnRef] = useState<{
+    method: BillingMethod;
+    externalReference: string;
+  } | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
 
-  // Firestore workspace data
+  // Firestore workspace data (scoped by activeTenantId)
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [config, setConfig] = useState<WorkspaceConfig | null>(null);
   const [knowledge, setKnowledge] = useState<KnowledgeItem[]>([]);
@@ -93,6 +138,8 @@ export default function App() {
   const [calendarEvents, setCalendarEvents] = useState<GoogleCalendarEvent[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [calendarNeedsReconnect, setCalendarNeedsReconnect] = useState(false);
+  const [reconnectingCalendar, setReconnectingCalendar] = useState(false);
   const [whatsappStatus, setWhatsappStatus] = useState<WhatsAppCloudStatus | null>(null);
 
   // Mandatory Calendar Confirmation Dialog State
@@ -101,31 +148,114 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null);
 
+  const isSuperAdmin = useMemo(() => isSuperAdminEmail(user?.email), [user?.email]);
+  const activeTenantId = tenant?.tenantId ?? null;
+
+  const navItems = useMemo(() => {
+    if (!isSuperAdmin) return BASE_NAV_ITEMS;
+    return [
+      ...BASE_NAV_ITEMS,
+      { id: 'admin' as NavTab, label: 'Empresas e Planos', icon: ShieldCheck },
+    ];
+  }, [isSuperAdmin]);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 4500);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 5000);
   }, []);
 
-  const handleAuthExpired = useCallback(() => {
-    clearAccessToken();
-    setAuthNotice('Sua permissão do Google Calendar expirou. Conecte-se novamente para continuar.');
-    setNeedsAuth(true);
+  // Load global platform billing config (public read) on startup
+  useEffect(() => {
+    void fetchPlatformBillingConfig().then(setPlatformConfig);
   }, []);
 
+  // Detect return from Mercado Pago Checkout Pro / Recurring Subscription
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const returnMethod = params.get('billing_return');
+    const externalReference = params.get('ref');
+    if ((returnMethod === 'card' || returnMethod === 'recurring') && externalReference) {
+      setBillingReturnRef({
+        method: returnMethod === 'recurring' ? 'card_recurring' : 'card_once',
+        externalReference,
+      });
+      setPlansModalOpen(true);
+      params.delete('billing_return');
+      params.delete('ref');
+      const cleanQuery = params.toString();
+      const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, []);
+
+  // Persistent Firebase Auth listener (survives F5 without requiring Calendar token in RAM)
   useEffect(() => {
     const unsubscribe = initAuth(
       (signedInUser) => {
         setUser(signedInUser);
-        setNeedsAuth(false);
         setIsCheckingAuth(false);
       },
       () => {
         setUser(null);
-        setNeedsAuth(true);
+        setTenant(null);
         setIsCheckingAuth(false);
       }
     );
     return unsubscribe;
+  }, []);
+
+  // Resolve tenant membership when Firebase user signs in, then subscribe to live tenant doc
+  useEffect(() => {
+    if (!user) {
+      setTenant(null);
+      setIsResolvingTenant(false);
+      return;
+    }
+
+    let cancelled = false;
+    let unsubTenant: (() => void) | null = null;
+    setIsResolvingTenant(true);
+
+    const resolve = async () => {
+      try {
+        const result = await resolveUserTenantAccess(user);
+        if (cancelled) return;
+        setTenant(result.tenant);
+        if (result.tenant) {
+          unsubTenant = subscribeTenantDoc(result.tenant.tenantId, (updated) => {
+            if (!cancelled) setTenant(updated);
+          });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Erro ao verificar empresa:', err);
+          setAuthNotice('Não foi possível verificar o cadastro da sua empresa. Tente novamente.');
+        }
+      } finally {
+        if (!cancelled) setIsResolvingTenant(false);
+      }
+    };
+
+    void resolve();
+
+    return () => {
+      cancelled = true;
+      unsubTenant?.();
+    };
+  }, [user]);
+
+  // If user is not Super Admin and somehow had admin tab active, reset to overview
+  useEffect(() => {
+    if (!isSuperAdmin && activeTab === 'admin') {
+      setActiveTab('overview');
+    }
+  }, [isSuperAdmin, activeTab]);
+
+  // Non-blocking Google Calendar expiration handler (NEVER logs user out of the app!)
+  const handleCalendarAuthExpired = useCallback(() => {
+    clearAccessToken();
+    setCalendarNeedsReconnect(true);
+    setCalendarError(null);
   }, []);
 
   const loadCalendarEvents = useCallback(async () => {
@@ -134,21 +264,48 @@ export default function App() {
     try {
       const events = await fetchCalendarEvents();
       setCalendarEvents(events);
+      setCalendarNeedsReconnect(false);
     } catch (err) {
       if (err instanceof AuthExpiredError) {
-        handleAuthExpired();
+        handleCalendarAuthExpired();
       } else {
         setCalendarError(err instanceof Error ? err.message : 'Erro ao carregar eventos da agenda.');
       }
     } finally {
       setCalendarLoading(false);
     }
-  }, [handleAuthExpired]);
+  }, [handleCalendarAuthExpired]);
 
-  // Initialize workspace & Firestore subscriptions when authenticated
-  const uid = user?.uid ?? null;
+  const handleReconnectCalendar = useCallback(async () => {
+    setReconnectingCalendar(true);
+    setCalendarError(null);
+    try {
+      const token = await reconnectGoogleCalendar();
+      if (token) {
+        setCalendarNeedsReconnect(false);
+        await loadCalendarEvents();
+        showToast('Google Agenda reconectado com sucesso!');
+      } else {
+        setCalendarError('Autorize o acesso ao Google Agenda na janela do Google.');
+      }
+    } catch {
+      setCalendarError('Não foi possível reconectar o Google Agenda. Permita pop-ups e tente novamente.');
+    } finally {
+      setReconnectingCalendar(false);
+    }
+  }, [loadCalendarEvents, showToast]);
+
+  const accessState = useMemo(
+    () => (tenant ? computeEffectiveTenantStatus(tenant) : null),
+    [tenant]
+  );
+  const canAccessDashboard = Boolean(
+    user && tenant && (isSuperAdmin || accessState?.hasActiveAccess)
+  );
+
+  // Initialize isolated tenant workspace & Firestore subscriptions when access is active
   useEffect(() => {
-    if (needsAuth || !uid) {
+    if (!canAccessDashboard || !activeTenantId || !tenant) {
       setWorkspaceReady(false);
       return;
     }
@@ -159,15 +316,18 @@ export default function App() {
     let unsubAppointments: (() => void) | null = null;
 
     const boot = async () => {
-      setProfileAvatarUrl(loadProfileAvatar(uid));
-      const ws = await ensureWorkspaceExists(uid, user?.displayName);
+      setProfileAvatarUrl(loadProfileAvatar(activeTenantId));
+      const ws = await ensureWorkspaceExists(
+        activeTenantId,
+        tenant.companyName || user?.displayName
+      );
       if (cancelled) return;
       setConfig(ws);
       setWorkspaceReady(true);
 
-      unsubKnowledge = subscribeKnowledge(uid, setKnowledge);
-      unsubConversations = subscribeConversations(uid, setConversations);
-      unsubAppointments = subscribeAppointments(uid, setAppointments);
+      unsubKnowledge = subscribeKnowledge(activeTenantId, setKnowledge);
+      unsubConversations = subscribeConversations(activeTenantId, setConversations);
+      unsubAppointments = subscribeAppointments(activeTenantId, setAppointments);
 
       void loadCalendarEvents();
       fetchWhatsAppStatus()
@@ -183,58 +343,136 @@ export default function App() {
       unsubConversations?.();
       unsubAppointments?.();
     };
-  }, [needsAuth, uid, user?.displayName, loadCalendarEvents]);
+  }, [canAccessDashboard, activeTenantId, tenant?.companyName, user?.displayName, loadCalendarEvents]);
 
   // Keep server-side webhook runtime synced with active company config & FAQs
   useEffect(() => {
-    if (needsAuth || !workspaceReady || !config) return;
+    if (!canAccessDashboard || !workspaceReady || !config) return;
     void syncWhatsAppConfig(config, knowledge).catch(() => {
       // non-fatal sync warning
     });
-  }, [needsAuth, workspaceReady, config, knowledge]);
+  }, [canAccessDashboard, workspaceReady, config, knowledge]);
 
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
-      const result = await googleSignIn();
+      const result = await googleSignIn({ forceAccountSelect: true });
       setUser(result.user);
-      setNeedsAuth(false);
+      if (result.accessToken) {
+        setCalendarNeedsReconnect(false);
+      }
     } catch (err) {
       console.error('Login failed:', err);
       setAuthNotice(
-        'O login foi cancelado ou bloqueado pelo navegador. Permita pop-ups e tente novamente.'
+        'O login foi cancelado ou bloqueado pelo navegador. Permita pop-ups e tente novamente (no iPhone, abra no Safari).'
       );
     } finally {
       setIsLoggingIn(false);
     }
   };
 
-  const handleChangeProfileAvatar = useCallback(
-    (nextUrl: string | null) => {
-      setProfileAvatarUrl(nextUrl);
-      if (uid) {
-        saveProfileAvatar(uid, nextUrl);
-      }
-      showToast(nextUrl ? 'Foto de perfil atualizada!' : 'Foto de perfil removida.');
-    },
-    [uid, showToast]
-  );
-
-  const handleLogout = async () => {
+  const handleSwitchAccount = async () => {
+    setAuthNotice(null);
+    setPlansModalOpen(false);
     await logout();
     setUser(null);
+    setTenant(null);
     setConfig(null);
     setProfileAvatarUrl(null);
     setKnowledge([]);
     setConversations([]);
     setAppointments([]);
     setCalendarEvents([]);
-    setNeedsAuth(true);
+    setCalendarNeedsReconnect(false);
+    await handleLogin();
+  };
+
+  const handleRegisterCompany = async (input: CompanyRegistrationInput) => {
+    setIsRegistering(true);
+    setAuthNotice(null);
+    try {
+      let currentUser = user;
+      if (!currentUser) {
+        const res = await googleSignIn({ forceAccountSelect: true });
+        currentUser = res.user;
+        setUser(currentUser);
+      }
+      const freshConfig = await fetchPlatformBillingConfig();
+      setPlatformConfig(freshConfig);
+      const { tenant: createdTenant } = await registerCompanyTenant(
+        currentUser,
+        input,
+        freshConfig
+      );
+      setTenant(createdTenant);
+      if (createdTenant.status === 'trial') {
+        showToast(
+          `Empresa "${createdTenant.companyName}" cadastrada! Teste grátis de ${freshConfig.trialDays} dias liberado.`
+        );
+      } else if (createdTenant.status === 'pending') {
+        showToast('Cadastro recebido e enviado para análise!');
+      }
+    } catch (err) {
+      console.error('Erro ao cadastrar empresa:', err);
+      throw err instanceof Error
+        ? err
+        : new Error('Não foi possível concluir o cadastro da empresa. Tente novamente.');
+    } finally {
+      setIsRegistering(false);
+    }
+  };
+
+  const handleCheckAccess = async () => {
+    if (!user) return;
+    setCheckingAccess(true);
+    try {
+      const [freshConfig, resolved] = await Promise.all([
+        fetchPlatformBillingConfig(),
+        resolveUserTenantAccess(user),
+      ]);
+      setPlatformConfig(freshConfig);
+      setTenant(resolved.tenant);
+      if (resolved.tenant && computeEffectiveTenantStatus(resolved.tenant).hasActiveAccess) {
+        showToast('Acesso verificado e liberado! Bem-vindo de volta.');
+      } else {
+        showToast('Seu acesso ainda não foi liberado. Você pode ativar um plano via Pix agora.');
+      }
+    } catch {
+      showToast('Não foi possível verificar o status agora. Tente novamente.');
+    } finally {
+      setCheckingAccess(false);
+    }
+  };
+
+  const handleChangeProfileAvatar = useCallback(
+    (nextUrl: string | null) => {
+      setProfileAvatarUrl(nextUrl);
+      if (activeTenantId) {
+        saveProfileAvatar(activeTenantId, nextUrl);
+      }
+      showToast(nextUrl ? 'Foto de perfil atualizada!' : 'Foto de perfil removida.');
+    },
+    [activeTenantId, showToast]
+  );
+
+  const handleLogout = async () => {
+    setPlansModalOpen(false);
+    await logout();
+    setUser(null);
+    setTenant(null);
+    setConfig(null);
+    setProfileAvatarUrl(null);
+    setKnowledge([]);
+    setConversations([]);
+    setAppointments([]);
+    setCalendarEvents([]);
+    setCalendarNeedsReconnect(false);
+    setActiveTab('overview');
   };
 
   const handlePullIncomingWebhook = async (): Promise<number> => {
-    if (!uid) return 0;
+    if (!activeTenantId) return 0;
     const events = await pullIncomingWhatsAppEvents();
     for (const ev of events) {
       const existing = conversations.find(
@@ -244,7 +482,7 @@ export default function App() {
       let count = existing?.messageCount ?? 0;
 
       if (!convId) {
-        convId = await createConversation(uid, {
+        convId = await createConversation(activeTenantId, {
           customerName: ev.customerName,
           customerPhone: ev.fromPhone,
           channel: 'whatsapp_cloud',
@@ -252,12 +490,12 @@ export default function App() {
         });
       }
 
-      await appendChatMessage(uid, convId, {
+      await appendChatMessage(activeTenantId, convId, {
         sender: 'customer',
         text: ev.customerText,
         metadataType: 'text',
       });
-      await appendChatMessage(uid, convId, {
+      await appendChatMessage(activeTenantId, convId, {
         sender: 'ai',
         text: ev.aiReplyText,
         metadataType: ev.handoffTriggered ? 'handoff' : 'text',
@@ -265,7 +503,7 @@ export default function App() {
       count += 2;
 
       if (ev.bookingProposal) {
-        await createAppointmentRecord(uid, {
+        await createAppointmentRecord(activeTenantId, {
           conversationId: convId,
           customerName: ev.bookingProposal.customerName || ev.customerName,
           customerPhone: ev.fromPhone,
@@ -278,7 +516,7 @@ export default function App() {
         });
       }
 
-      await updateConversation(uid, convId, {
+      await updateConversation(activeTenantId, convId, {
         ...(ev.leadUpdates.customerName ? { customerName: ev.leadUpdates.customerName } : {}),
         ...(ev.leadUpdates.customerEmail ? { customerEmail: ev.leadUpdates.customerEmail } : {}),
         ...(ev.leadUpdates.serviceInterest ? { serviceInterest: ev.leadUpdates.serviceInterest } : {}),
@@ -297,7 +535,7 @@ export default function App() {
 
   // Explicit confirmation gate for confirming a bot-proposed appointment to Google Calendar
   const requestConfirmPendingAppointment = (apt: Appointment) => {
-    if (!uid) return;
+    if (!activeTenantId) return;
     setCalendarConfirm({
       mode: 'create',
       title: `${apt.serviceName} — ${apt.customerName}`,
@@ -316,7 +554,7 @@ export default function App() {
           attendeeEmail: apt.customerEmail || undefined,
         });
 
-        await updateAppointmentRecord(uid, apt.id, {
+        await updateAppointmentRecord(activeTenantId, apt.id, {
           status: 'confirmado',
           googleEventId: created.id,
           googleHtmlLink: created.htmlLink || '',
@@ -328,12 +566,12 @@ export default function App() {
             const confirmMsg = `Reunião confirmada no Google Agenda para ${new Date(
               apt.startIso
             ).toLocaleString('pt-BR')} (${apt.serviceName}).`;
-            await appendChatMessage(uid, conv.id, {
+            await appendChatMessage(activeTenantId, conv.id, {
               sender: 'system',
               text: confirmMsg,
               metadataType: 'booking_confirmed',
             });
-            await updateConversation(uid, conv.id, {
+            await updateConversation(activeTenantId, conv.id, {
               status: 'agendado',
               scheduledEventId: created.id,
               scheduledStartIso: apt.startIso,
@@ -358,7 +596,7 @@ export default function App() {
     const { conversation, proposal, appointmentId } = params;
     const pseudoApt: Appointment = {
       id: appointmentId,
-      ownerId: uid || '',
+      ownerId: activeTenantId || '',
       conversationId: conversation.id,
       customerName: proposal.customerName,
       customerPhone: conversation.customerPhone,
@@ -382,7 +620,7 @@ export default function App() {
     endIso: string;
     notes: string;
   }) => {
-    if (!uid) return;
+    if (!activeTenantId) return;
     setCalendarConfirm({
       mode: 'create',
       title: `${params.serviceName} — ${params.customerName}`,
@@ -400,7 +638,7 @@ export default function App() {
           endIso: params.endIso,
           attendeeEmail: params.customerEmail || undefined,
         });
-        await createAppointmentRecord(uid, {
+        await createAppointmentRecord(activeTenantId, {
           customerName: params.customerName,
           customerEmail: params.customerEmail,
           serviceName: params.serviceName,
@@ -423,7 +661,7 @@ export default function App() {
     startIso?: string;
     appointmentId?: string;
   }) => {
-    if (!uid) return;
+    if (!activeTenantId) return;
     setCalendarConfirm({
       mode: 'delete',
       title: params.summary,
@@ -433,7 +671,9 @@ export default function App() {
       onConfirm: async () => {
         await deleteCalendarEvent(params.googleEventId);
         if (params.appointmentId) {
-          await updateAppointmentRecord(uid, params.appointmentId, { status: 'cancelado' });
+          await updateAppointmentRecord(activeTenantId, params.appointmentId, {
+            status: 'cancelado',
+          });
         }
         await loadCalendarEvents();
         showToast('Evento removido do Google Agenda.');
@@ -450,7 +690,8 @@ export default function App() {
     } catch (err) {
       if (err instanceof AuthExpiredError) {
         setCalendarConfirm(null);
-        handleAuthExpired();
+        handleCalendarAuthExpired();
+        showToast('Reconecte seu Google Agenda na aba Google Agenda para criar ou remover eventos.');
       } else {
         showToast(err instanceof Error ? err.message : 'Erro ao atualizar Google Agenda.');
       }
@@ -459,43 +700,100 @@ export default function App() {
     }
   };
 
-  if (isCheckingAuth) {
+  // Loading state while verifying persistent Firebase session or resolving tenant membership
+  if (isCheckingAuth || (user && isResolvingTenant)) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="text-sm text-slate-500">Verificando sessão...</div>
+      <div className="min-h-screen bg-[#F4F7FA] dark:bg-[#0B1120] flex items-center justify-center">
+        <div className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          Verificando sessão e acesso da empresa...
+        </div>
       </div>
     );
   }
 
-  if (needsAuth || !user) {
+  // Signed out OR signed in with a Google account that does not have a registered company yet
+  if (!user || !tenant) {
     return (
       <SignedOutLanding
         onSignIn={() => void handleLogin()}
+        onSwitchAccount={() => void handleSwitchAccount()}
+        onRegisterCompany={handleRegisterCompany}
         isSigningIn={isLoggingIn}
+        isRegistering={isRegistering}
         notice={authNotice}
+        unregisteredUser={user}
+        platformConfig={platformConfig}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
 
-  const effectiveConfig = config ?? createDefaultWorkspaceDraft(user.uid, user.displayName);
+  // Company is pending, trial ended, expired, or manually blocked (never locks out Super Admin)
+  if (!isSuperAdmin && accessState && !accessState.hasActiveAccess) {
+    return (
+      <>
+        <AccessLockoutModal
+          tenant={tenant}
+          platformConfig={platformConfig}
+          checkingAccess={checkingAccess}
+          onOpenPlans={() => setPlansModalOpen(true)}
+          onCheckAccess={() => void handleCheckAccess()}
+          onSwitchAccount={() => void handleSwitchAccount()}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+        <PlansBillingModal
+          isOpen={plansModalOpen}
+          onClose={() => setPlansModalOpen(false)}
+          tenant={tenant}
+          platformConfig={platformConfig}
+          userEmail={user.email || tenant.ownerEmail}
+          userName={user.displayName || tenant.responsibleName}
+          onTenantUpdated={(next) => {
+            setTenant(next);
+            showToast('Acesso atualizado e liberado com sucesso!');
+          }}
+          initialReturnRef={billingReturnRef}
+          onClearReturnRef={() => setBillingReturnRef(null)}
+        />
+      </>
+    );
+  }
+
+  const effectiveConfig =
+    config ?? createDefaultWorkspaceDraft(tenant.tenantId, tenant.companyName || user.displayName);
   const handoffCount = conversations.filter((c) => c.status === 'transbordo').length;
-  const activeNavMeta = NAV_ITEMS.find((i) => i.id === activeTab)!;
+  const activeNavMeta = navItems.find((i) => i.id === activeTab) ?? navItems[0];
+
+  const planBadgeText = isSuperAdmin
+    ? 'Super Admin · Ilimitado'
+    : tenant.unlimitedAccess
+      ? 'Acesso ilimitado'
+      : accessState && accessState.daysRemaining > 0
+        ? `${accessState.label} · ${accessState.daysRemaining}d`
+        : tenant.planLabel || 'Plano ativo';
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] flex">
+    <div className="min-h-screen bg-[#F4F7FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex transition-colors">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-gradient-to-b from-emerald-900 via-emerald-800 to-teal-900 text-white shrink-0">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-gradient-to-b from-emerald-900 via-emerald-800 to-teal-900 dark:from-slate-950 dark:via-slate-900 dark:to-emerald-950 text-white shrink-0 border-r border-emerald-950/20 dark:border-slate-800">
         <div className="px-6 py-5 border-b border-white/10 flex items-center gap-2.5">
           <span className="w-8 h-8 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
             <MessageSquare className="w-4 h-4" />
           </span>
-          <span className="text-lg font-bold tracking-tight text-white font-display whitespace-nowrap">
-            AtendeZap
-          </span>
+          <div className="min-w-0">
+            <span className="text-lg font-bold tracking-tight text-white font-display whitespace-nowrap block leading-tight">
+              AtendeZap
+            </span>
+            <span className="text-[11px] text-emerald-200/80 truncate block">
+              {tenant.companyName}
+            </span>
+          </div>
         </div>
 
         <nav className="flex-1 p-4 space-y-1.5">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -527,10 +825,26 @@ export default function App() {
           })}
         </nav>
 
+        {/* Plan / Subscription Status & Account Controls */}
         <div className="p-4 border-t border-white/10 space-y-3">
+          <button
+            type="button"
+            onClick={() => setPlansModalOpen(true)}
+            className="w-full text-left p-3 rounded-xl bg-white/10 hover:bg-white/15 transition-colors space-y-1"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white">
+              <span className="inline-flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-emerald-300" />
+                Meu Plano
+              </span>
+              <span className="text-[11px] text-emerald-200 underline">Gerenciar</span>
+            </div>
+            <p className="text-[11px] text-emerald-100/90 truncate">{planBadgeText}</p>
+          </button>
+
           <div className="min-w-0">
             <p className="text-xs font-semibold text-white truncate">
-              {user.displayName || 'Operador'}
+              {user.displayName || tenant.responsibleName || 'Operador'}
             </p>
             <p className="text-xs text-emerald-200/80 truncate">{user.email}</p>
           </div>
@@ -549,10 +863,10 @@ export default function App() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/50"
+            className="fixed inset-0 bg-slate-900/60"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-64 bg-gradient-to-b from-emerald-900 via-emerald-800 to-teal-900 text-white h-full flex flex-col z-50">
+          <aside className="relative w-64 bg-gradient-to-b from-emerald-900 via-emerald-800 to-teal-900 dark:from-slate-950 dark:via-slate-900 dark:to-emerald-950 text-white h-full flex flex-col z-50">
             <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
               <span className="text-lg font-bold text-white font-display">AtendeZap</span>
               <button
@@ -565,7 +879,7 @@ export default function App() {
               </button>
             </div>
             <nav className="flex-1 p-4 space-y-1.5">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
                 return (
@@ -586,7 +900,18 @@ export default function App() {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-white/10">
+            <div className="p-4 border-t border-white/10 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setPlansModalOpen(true);
+                }}
+                className="w-full inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/15 rounded-lg"
+              >
+                <CreditCard className="w-3.5 h-3.5 text-emerald-300" />
+                {planBadgeText}
+              </button>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
@@ -602,34 +927,57 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200/80 px-6 py-4 flex items-center justify-between gap-6">
+        <header className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Abrir menu"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-lg"
+              className="lg:hidden p-2 -ml-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline truncate max-w-[200px]">
+              <span className="text-slate-400 dark:text-slate-500 hidden sm:inline truncate max-w-[220px]">
                 {effectiveConfig.companyName}
               </span>
-              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">/</span>
-              <h1 className="font-bold text-slate-900 whitespace-nowrap">
+              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <h1 className="font-bold text-slate-900 dark:text-white whitespace-nowrap">
                 {activeNavMeta.label}
               </h1>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === 'simulator' ? 'conversations' : 'simulator')}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-xs"
-          >
-            {activeTab === 'simulator' ? 'Ver Conversas' : 'Testar no Simulador'}
-          </button>
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+              aria-label={theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPlansModalOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              Planos
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeTab === 'simulator' ? 'conversations' : 'simulator')}
+              className="px-3.5 sm:px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-xs"
+            >
+              {activeTab === 'simulator' ? 'Ver Conversas' : 'Testar no Simulador'}
+            </button>
+          </div>
         </header>
 
         {toastMsg && (
@@ -645,16 +993,25 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
           {!workspaceReady ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[1, 2, 3, 4].map((n) => (
-                  <div key={n} className="h-28 bg-white border border-slate-200 rounded-xl animate-pulse" />
+                  <div
+                    key={n}
+                    className="h-28 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse"
+                  />
                 ))}
               </div>
-              <div className="h-80 bg-white border border-slate-200 rounded-xl animate-pulse" />
+              <div className="h-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse" />
             </div>
+          ) : activeTab === 'admin' && isSuperAdmin ? (
+            <SuperAdminView
+              platformConfig={platformConfig}
+              onPlatformConfigSaved={setPlatformConfig}
+              onToast={showToast}
+            />
           ) : activeTab === 'overview' ? (
             <OverviewView
               conversations={conversations}
@@ -663,8 +1020,11 @@ export default function App() {
               calendarEvents={calendarEvents}
               calendarLoading={calendarLoading}
               calendarError={calendarError}
+              calendarNeedsReconnect={calendarNeedsReconnect}
+              reconnectingCalendar={reconnectingCalendar}
               whatsappStatus={whatsappStatus}
               onRefreshCalendar={() => void loadCalendarEvents()}
+              onReconnectCalendar={() => void handleReconnectCalendar()}
               onOpenConversation={(id) => {
                 setSelectedConversationId(id);
                 setActiveTab('conversations');
@@ -673,7 +1033,7 @@ export default function App() {
             />
           ) : activeTab === 'conversations' ? (
             <ConversationsView
-              ownerId={user.uid}
+              ownerId={tenant.tenantId}
               conversations={conversations}
               appointments={appointments}
               selectedConversationId={selectedConversationId}
@@ -685,13 +1045,13 @@ export default function App() {
             />
           ) : activeTab === 'simulator' ? (
             <SimulatorView
-              ownerId={user.uid}
+              ownerId={tenant.tenantId}
               config={effectiveConfig}
               knowledge={knowledge}
               conversations={conversations}
               profileAvatarUrl={profileAvatarUrl}
               onChangeProfileAvatar={handleChangeProfileAvatar}
-              onAuthExpired={handleAuthExpired}
+              onAuthExpired={handleCalendarAuthExpired}
               onConfirmProposalToCalendar={requestConfirmSimulatorProposal}
               onOpenInInbox={(id) => {
                 setSelectedConversationId(id);
@@ -700,10 +1060,10 @@ export default function App() {
             />
           ) : activeTab === 'training' ? (
             <TrainingView
-              ownerId={user.uid}
+              ownerId={tenant.tenantId}
               config={effectiveConfig}
               knowledge={knowledge}
-              onAuthExpired={handleAuthExpired}
+              onAuthExpired={handleCalendarAuthExpired}
               onGoToSimulator={() => setActiveTab('simulator')}
             />
           ) : activeTab === 'calendar' ? (
@@ -713,15 +1073,18 @@ export default function App() {
               calendarEvents={calendarEvents}
               calendarLoading={calendarLoading}
               calendarError={calendarError}
+              calendarNeedsReconnect={calendarNeedsReconnect}
+              reconnectingCalendar={reconnectingCalendar}
               onRefreshCalendar={() => void loadCalendarEvents()}
-              onAuthExpired={handleAuthExpired}
+              onReconnectCalendar={() => void handleReconnectCalendar()}
+              onAuthExpired={handleCalendarAuthExpired}
               onConfirmPendingAppointment={requestConfirmPendingAppointment}
               onRequestManualBooking={requestManualBooking}
               onRequestCancelEvent={requestCancelCalendarEvent}
             />
           ) : (
             <SettingsView
-              ownerId={user.uid}
+              ownerId={tenant.tenantId}
               config={effectiveConfig}
               knowledge={knowledge}
               whatsappStatus={whatsappStatus}
@@ -739,6 +1102,21 @@ export default function App() {
         isBusy={calendarConfirmBusy}
         onCancel={() => setCalendarConfirm(null)}
         onProceed={() => void handleProceedCalendarConfirm()}
+      />
+
+      <PlansBillingModal
+        isOpen={plansModalOpen}
+        onClose={() => setPlansModalOpen(false)}
+        tenant={tenant}
+        platformConfig={platformConfig}
+        userEmail={user.email || tenant.ownerEmail}
+        userName={user.displayName || tenant.responsibleName}
+        onTenantUpdated={(next) => {
+          setTenant(next);
+          showToast('Assinatura atualizada com sucesso!');
+        }}
+        initialReturnRef={billingReturnRef}
+        onClearReturnRef={() => setBillingReturnRef(null)}
       />
     </div>
   );

@@ -1,8 +1,214 @@
 {
   "entities": {
+    "PlatformBillingConfig": {
+      "title": "PlatformBillingConfig",
+      "description": "Configuração global de planos, preços, dias de teste grátis e WhatsApp de suporte editável pelo Super Admin.",
+      "type": "object",
+      "properties": {
+        "trialDays": {
+          "type": "number"
+        },
+        "price15d": {
+          "type": "number"
+        },
+        "price30d": {
+          "type": "number"
+        },
+        "price90d": {
+          "type": "number"
+        },
+        "price365d": {
+          "type": "number"
+        },
+        "plansTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "plansSubtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "supportWhatsapp": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trialDays",
+        "price15d",
+        "price30d",
+        "price90d",
+        "price365d",
+        "plansTitle",
+        "plansSubtitle",
+        "supportWhatsapp",
+        "updatedAt"
+      ]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Empresa cadastrada no sistema SaaS com ambiente isolado por tenantId, status de assinatura e vencimento.",
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "responsibleName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "whatsappPhone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cityState": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "cnpj": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["trial", "active", "expired", "pending", "blocked"]
+        },
+        "planLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "accessExpiresAtMs": {
+          "type": "number"
+        },
+        "unlimitedAccess": {
+          "type": "boolean"
+        },
+        "blockedReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "mpSubscriptionId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "mpSubscriptionStatus": {
+          "type": "string",
+          "enum": ["", "authorized", "cancelled", "paused"]
+        },
+        "lastPaymentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tenantId",
+        "ownerUid",
+        "ownerEmail",
+        "companyName",
+        "responsibleName",
+        "whatsappPhone",
+        "cityState",
+        "cnpj",
+        "notes",
+        "status",
+        "planLabel",
+        "accessExpiresAtMs",
+        "unlimitedAccess",
+        "blockedReason",
+        "mpSubscriptionId",
+        "mpSubscriptionStatus",
+        "lastPaymentId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Vínculo entre o UID autenticado do Google e o tenantId isolado da sua empresa.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "tenantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "tenant_admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "tenantId", "role", "createdAt", "updatedAt"]
+    },
     "WorkspaceConfig": {
       "title": "WorkspaceConfig",
-      "description": "Configuração da empresa, horário de atendimento e comportamento do bot de WhatsApp.",
+      "description": "Configuração da empresa, horário de atendimento e comportamento do bot de WhatsApp isolada por tenantId.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -386,25 +592,37 @@
     }
   },
   "firestore": {
-    "/workspaces/{ownerId}": {
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformBillingConfig" },
+      "description": "Configuração pública de planos, preços, dias de teste grátis e WhatsApp de suporte (documento 'billing')."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Registro de empresas cadastradas, controle de acesso, teste grátis e assinatura Mercado Pago."
+    },
+    "/userMemberships/{uid}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Vínculo entre o usuário Google autenticado e o tenantId isolado."
+    },
+    "/workspaces/{tenantId}": {
       "schema": { "$ref": "#/entities/WorkspaceConfig" },
-      "description": "Configuração principal da empresa e do bot para o usuário autenticado."
+      "description": "Configuração principal da empresa e do bot isolada por tenantId."
     },
-    "/workspaces/{ownerId}/knowledge/{itemId}": {
+    "/workspaces/{tenantId}/knowledge/{itemId}": {
       "schema": { "$ref": "#/entities/KnowledgeItem" },
-      "description": "Serviços e perguntas frequentes (FAQs) da empresa."
+      "description": "Serviços e perguntas frequentes (FAQs) da empresa isolados por tenantId."
     },
-    "/workspaces/{ownerId}/conversations/{conversationId}": {
+    "/workspaces/{tenantId}/conversations/{conversationId}": {
       "schema": { "$ref": "#/entities/Conversation" },
-      "description": "Histórico de conversas, qualificação de leads e status de transbordo."
+      "description": "Histórico de conversas, qualificação de leads e status de transbordo isolados por tenantId."
     },
-    "/workspaces/{ownerId}/conversations/{conversationId}/messages/{messageId}": {
+    "/workspaces/{tenantId}/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Mensagens imutáveis dentro de uma conversa."
+      "description": "Mensagens imutáveis dentro de uma conversa isoladas por tenantId."
     },
-    "/workspaces/{ownerId}/appointments/{appointmentId}": {
+    "/workspaces/{tenantId}/appointments/{appointmentId}": {
       "schema": { "$ref": "#/entities/Appointment" },
-      "description": "Reuniões agendadas e sincronizadas com o Google Agenda."
+      "description": "Reuniões agendadas e sincronizadas com o Google Agenda isoladas por tenantId."
     }
   }
 }

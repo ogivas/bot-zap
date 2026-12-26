@@ -29,14 +29,20 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isOwner(ownerId) {
-      return isVerifiedUser() && request.auth.uid == ownerId;
-    }
-
-    function isAdmin() {
+    function isSuperAdmin() {
       return isVerifiedUser() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         request.auth.token.email == 'alexalvesbarbosaadd@gmail.com'
+      );
+    }
+
+    function isTenantMember(tenantId) {
+      return isVerifiedUser() && (
+        request.auth.uid == tenantId ||
+        (
+          exists(/databases/$(database)/documents/userMemberships/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.tenantId == tenantId
+        )
       );
     }
 
@@ -50,8 +56,86 @@ service cloud.firestore {
         && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 200));
     }
 
+    function configuredTrialDays() {
+      return exists(/databases/$(database)/documents/platformConfig/billing)
+        ? get(/databases/$(database)/documents/platformConfig/billing).data.trialDays
+        : 7;
+    }
+
+    // Validation Blueprint: PlatformBillingConfig
+    function isValidPlatformBillingConfig(data) {
+      return data.keys().hasAll([
+          'trialDays', 'price15d', 'price30d', 'price90d', 'price365d',
+          'plansTitle', 'plansSubtitle', 'supportWhatsapp', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'trialDays', 'price15d', 'price30d', 'price90d', 'price365d',
+          'plansTitle', 'plansSubtitle', 'supportWhatsapp', 'updatedAt'
+        ])
+        && data.trialDays is int && data.trialDays >= 0 && data.trialDays <= 90
+        && data.price15d is number && data.price15d >= 1 && data.price15d <= 50000
+        && data.price30d is number && data.price30d >= 1 && data.price30d <= 50000
+        && data.price90d is number && data.price90d >= 1 && data.price90d <= 50000
+        && data.price365d is number && data.price365d >= 1 && data.price365d <= 100000
+        && isValidString(data.plansTitle, 1, 120)
+        && isValidString(data.plansSubtitle, 0, 400)
+        && isValidString(data.supportWhatsapp, 0, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Tenant
+    function isValidTenant(data, tenantId) {
+      return data.keys().hasAll([
+          'tenantId', 'ownerUid', 'ownerEmail', 'companyName', 'responsibleName',
+          'whatsappPhone', 'cityState', 'cnpj', 'notes', 'status', 'planLabel',
+          'accessExpiresAtMs', 'unlimitedAccess', 'blockedReason',
+          'mpSubscriptionId', 'mpSubscriptionStatus', 'lastPaymentId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tenantId', 'ownerUid', 'ownerEmail', 'companyName', 'responsibleName',
+          'whatsappPhone', 'cityState', 'cnpj', 'notes', 'status', 'planLabel',
+          'accessExpiresAtMs', 'unlimitedAccess', 'blockedReason',
+          'mpSubscriptionId', 'mpSubscriptionStatus', 'lastPaymentId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.tenantId == tenantId
+        && isValidId(data.tenantId)
+        && isValidId(data.ownerUid)
+        && isValidString(data.ownerEmail, 3, 160)
+        && isValidString(data.companyName, 1, 120)
+        && isValidString(data.responsibleName, 1, 120)
+        && isValidString(data.whatsappPhone, 1, 40)
+        && isValidString(data.cityState, 0, 100)
+        && isValidString(data.cnpj, 0, 32)
+        && isValidString(data.notes, 0, 1000)
+        && data.status in ['trial', 'active', 'expired', 'pending', 'blocked']
+        && isValidString(data.planLabel, 0, 80)
+        && data.accessExpiresAtMs is int && data.accessExpiresAtMs >= 0
+        && data.unlimitedAccess is bool
+        && isValidString(data.blockedReason, 0, 300)
+        && isValidString(data.mpSubscriptionId, 0, 128)
+        && data.mpSubscriptionStatus in ['', 'authorized', 'cancelled', 'paused']
+        && isValidString(data.lastPaymentId, 0, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserMembership
+    function isValidMembership(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'tenantId', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'tenantId', 'role', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidString(data.email, 3, 160)
+        && isValidId(data.tenantId)
+        && data.role in ['super_admin', 'tenant_admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Validation Blueprint: WorkspaceConfig
-    function isValidWorkspace(data, ownerId) {
+    function isValidWorkspace(data, tenantId) {
       return data.keys().hasAll([
           'ownerId', 'companyName', 'segment', 'description', 'businessHours',
           'workStartHour', 'workEndHour', 'slotDurationMinutes',
@@ -64,7 +148,7 @@ service cloud.firestore {
           'welcomeMessage', 'handoffMessage', 'qualificationQuestions',
           'createdAt', 'updatedAt'
         ])
-        && data.ownerId == ownerId
+        && data.ownerId == tenantId
         && isValidId(data.ownerId)
         && isValidString(data.companyName, 1, 120)
         && isValidString(data.segment, 0, 120)
@@ -82,14 +166,14 @@ service cloud.firestore {
     }
 
     // Validation Blueprint: KnowledgeItem
-    function isValidKnowledgeItem(data, ownerId) {
+    function isValidKnowledgeItem(data, tenantId) {
       return data.keys().hasAll([
           'ownerId', 'kind', 'title', 'content', 'priceLabel', 'active', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'kind', 'title', 'content', 'priceLabel', 'active', 'createdAt', 'updatedAt'
         ])
-        && data.ownerId == ownerId
+        && data.ownerId == tenantId
         && isValidId(data.ownerId)
         && data.kind in ['service', 'faq']
         && isValidString(data.title, 1, 160)
@@ -101,7 +185,7 @@ service cloud.firestore {
     }
 
     // Validation Blueprint: Conversation
-    function isValidConversation(data, ownerId) {
+    function isValidConversation(data, tenantId) {
       return data.keys().hasAll([
           'ownerId', 'customerPhone', 'customerName', 'customerEmail', 'companyName',
           'serviceInterest', 'budgetOrUrgency', 'notes', 'channel', 'status',
@@ -116,7 +200,7 @@ service cloud.firestore {
           'scheduledEventId', 'scheduledStartIso', 'scheduledSummary',
           'createdAt', 'updatedAt'
         ])
-        && data.ownerId == ownerId
+        && data.ownerId == tenantId
         && isValidId(data.ownerId)
         && isValidString(data.customerPhone, 1, 40)
         && isValidString(data.customerName, 1, 120)
@@ -139,14 +223,14 @@ service cloud.firestore {
     }
 
     // Validation Blueprint: ChatMessage
-    function isValidChatMessage(data, ownerId, conversationId) {
+    function isValidChatMessage(data, tenantId, conversationId) {
       return data.keys().hasAll([
           'ownerId', 'conversationId', 'sender', 'text', 'metadataType', 'createdAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'conversationId', 'sender', 'text', 'metadataType', 'createdAt'
         ])
-        && data.ownerId == ownerId
+        && data.ownerId == tenantId
         && isValidId(data.ownerId)
         && data.conversationId == conversationId
         && isValidId(data.conversationId)
@@ -157,7 +241,7 @@ service cloud.firestore {
     }
 
     // Validation Blueprint: Appointment
-    function isValidAppointment(data, ownerId) {
+    function isValidAppointment(data, tenantId) {
       return data.keys().hasAll([
           'ownerId', 'conversationId', 'customerName', 'customerPhone', 'customerEmail',
           'serviceName', 'startIso', 'endIso', 'googleEventId', 'googleHtmlLink',
@@ -168,7 +252,7 @@ service cloud.firestore {
           'serviceName', 'startIso', 'endIso', 'googleEventId', 'googleHtmlLink',
           'status', 'notes', 'createdAt', 'updatedAt'
         ])
-        && data.ownerId == ownerId
+        && data.ownerId == tenantId
         && isValidId(data.ownerId)
         && isValidString(data.conversationId, 0, 128)
         && isValidString(data.customerName, 1, 120)
@@ -185,34 +269,173 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Admins collection (read-only by self/admin; no client privilege escalation)
+    // Admins collection (read-only by self/super admin; no client privilege escalation)
     match /admins/{adminUid} {
-      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isSuperAdmin());
       allow list, create, update, delete: if false;
     }
 
-    // Workspace Root Collection
-    match /workspaces/{ownerId} {
-      allow get: if isValidId(ownerId) && (isOwner(ownerId) || isAdmin());
-      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+    // Public Billing & Support Config (no PII — only public pricing & support phone)
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'billing';
+      allow list: if false;
+      allow create, update: if isSuperAdmin()
+        && isValidId(configId)
+        && configId == 'billing'
+        && isValidPlatformBillingConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Multi-Tenant Company Registry
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && (
+        isSuperAdmin() ||
+        (isVerifiedUser() && existing().ownerUid == request.auth.uid)
+      );
+
+      allow list: if isSuperAdmin() || (
+        isVerifiedUser() && existing().ownerUid == request.auth.uid
+      );
 
       allow create: if isVerifiedUser()
-        && isValidId(ownerId)
-        && request.auth.uid == ownerId
-        && isValidWorkspace(incoming(), ownerId)
+        && isValidId(tenantId)
+        && isValidTenant(incoming(), tenantId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && incoming().ownerEmail == request.auth.token.email
+            && incoming().unlimitedAccess == false
+            && incoming().blockedReason == ''
+            && incoming().mpSubscriptionId == ''
+            && incoming().mpSubscriptionStatus == ''
+            && incoming().lastPaymentId == ''
+            && (
+              (
+                configuredTrialDays() > 0
+                && incoming().status == 'trial'
+                && incoming().accessExpiresAtMs <= request.time.toMillis() + (configuredTrialDays() * 86400000) + 300000
+              ) ||
+              (
+                configuredTrialDays() == 0
+                && incoming().status == 'pending'
+                && incoming().accessExpiresAtMs == 0
+              )
+            )
+          )
+        );
 
       allow update: if isVerifiedUser()
-        && isValidId(ownerId)
-        && isValidWorkspace(incoming(), ownerId)
+        && isValidId(tenantId)
+        && isValidTenant(incoming(), tenantId)
+        && incoming().tenantId == existing().tenantId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().unlimitedAccess == existing().unlimitedAccess
+            && incoming().blockedReason == existing().blockedReason
+            && (
+              // Action 1: Update company registration profile details
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'companyName', 'responsibleName', 'whatsappPhone', 'cityState', 'cnpj', 'notes', 'updatedAt'
+              ]) ||
+              // Action 2: Apply verified Mercado Pago payment renewal (blocked tenants cannot self-unblock)
+              (
+                existing().status != 'blocked'
+                && incoming().status == 'active'
+                && incoming().lastPaymentId.size() >= 1
+                && incoming().lastPaymentId != existing().lastPaymentId
+                && incoming().accessExpiresAtMs <= (
+                  existing().accessExpiresAtMs > request.time.toMillis()
+                    ? existing().accessExpiresAtMs
+                    : request.time.toMillis()
+                ) + (366 * 86400000)
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'planLabel', 'accessExpiresAtMs', 'mpSubscriptionId',
+                  'mpSubscriptionStatus', 'lastPaymentId', 'updatedAt'
+                ])
+              ) ||
+              // Action 3: Cancel recurring card auto-renewal (keeps paid access until expiration)
+              (
+                incoming().mpSubscriptionStatus == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'mpSubscriptionStatus', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(tenantId);
+    }
+
+    // User-to-Tenant Membership Mapping (Atomic binding via existsAfter)
+    match /userMemberships/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidMembership(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            request.auth.uid == uid
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'tenant_admin'
+            && existsAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId))
+            && getAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+
+      allow update: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidMembership(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // Tenant-Isolated Workspace Root Collection
+    match /workspaces/{tenantId} {
+      allow get: if isValidId(tenantId) && (isTenantMember(tenantId) || isSuperAdmin());
+      allow list: if isVerifiedUser() && (isSuperAdmin() || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(tenantId)
+        && isValidWorkspace(incoming(), tenantId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          isTenantMember(tenantId) ||
+          (
+            existsAfter(/databases/$(database)/documents/tenants/$(tenantId)) &&
+            getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(tenantId)
+        && isValidWorkspace(incoming(), tenantId)
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isSuperAdmin() ||
           (
-            isOwner(ownerId) &&
+            isTenantMember(tenantId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'companyName', 'segment', 'description', 'businessHours',
               'workStartHour', 'workEndHour', 'slotDurationMinutes',
@@ -225,66 +448,66 @@ service cloud.firestore {
 
       // Subcollection: Knowledge Base (Services & FAQs)
       match /knowledge/{itemId} {
-        allow get: if isValidId(ownerId) && isValidId(itemId) && (isOwner(ownerId) || isAdmin());
-        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+        allow get: if isValidId(tenantId) && isValidId(itemId) && (isTenantMember(tenantId) || isSuperAdmin());
+        allow list: if isVerifiedUser() && (isSuperAdmin() || (existing().ownerId == tenantId && isTenantMember(tenantId)));
 
         allow create: if isVerifiedUser()
-          && isValidId(ownerId)
+          && isValidId(tenantId)
           && isValidId(itemId)
-          && request.auth.uid == ownerId
-          && isValidKnowledgeItem(incoming(), ownerId)
+          && isValidKnowledgeItem(incoming(), tenantId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(ownerId));
+          && (isSuperAdmin() || isTenantMember(tenantId))
+          && exists(/databases/$(database)/documents/workspaces/$(tenantId));
 
         allow update: if isVerifiedUser()
-          && isValidId(ownerId)
+          && isValidId(tenantId)
           && isValidId(itemId)
-          && isValidKnowledgeItem(incoming(), ownerId)
+          && isValidKnowledgeItem(incoming(), tenantId)
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            isSuperAdmin() ||
             (
-              isOwner(ownerId) &&
-              exists(/databases/$(database)/documents/workspaces/$(ownerId)) &&
+              isTenantMember(tenantId) &&
+              exists(/databases/$(database)/documents/workspaces/$(tenantId)) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'kind', 'title', 'content', 'priceLabel', 'active', 'updatedAt'
               ])
             )
           );
 
-        allow delete: if isValidId(ownerId) && isValidId(itemId) && (isOwner(ownerId) || isAdmin());
+        allow delete: if isValidId(tenantId) && isValidId(itemId) && (isTenantMember(tenantId) || isSuperAdmin());
       }
 
       // Subcollection: Conversations & Leads
       match /conversations/{conversationId} {
-        allow get: if isValidId(ownerId) && isValidId(conversationId) && (isOwner(ownerId) || isAdmin());
-        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+        allow get: if isValidId(tenantId) && isValidId(conversationId) && (isTenantMember(tenantId) || isSuperAdmin());
+        allow list: if isVerifiedUser() && (isSuperAdmin() || (existing().ownerId == tenantId && isTenantMember(tenantId)));
 
         allow create: if isVerifiedUser()
-          && isValidId(ownerId)
+          && isValidId(tenantId)
           && isValidId(conversationId)
-          && request.auth.uid == ownerId
-          && isValidConversation(incoming(), ownerId)
+          && isValidConversation(incoming(), tenantId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(ownerId));
+          && (isSuperAdmin() || isTenantMember(tenantId))
+          && exists(/databases/$(database)/documents/workspaces/$(tenantId));
 
         allow update: if isVerifiedUser()
-          && isValidId(ownerId)
+          && isValidId(tenantId)
           && isValidId(conversationId)
-          && isValidConversation(incoming(), ownerId)
+          && isValidConversation(incoming(), tenantId)
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            isSuperAdmin() ||
             (
-              isOwner(ownerId)
+              isTenantMember(tenantId)
               && existing().status != 'encerrado'
-              && exists(/databases/$(database)/documents/workspaces/$(ownerId))
+              && exists(/databases/$(database)/documents/workspaces/$(tenantId))
               && (
                 // Action: Update conversation message preview, qualification, or status
                 incoming().diff(existing()).affectedKeys().hasOnly([
@@ -306,55 +529,55 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if isValidId(ownerId) && isValidId(conversationId) && (isOwner(ownerId) || isAdmin());
+        allow delete: if isValidId(tenantId) && isValidId(conversationId) && (isTenantMember(tenantId) || isSuperAdmin());
 
         // Subcollection: Messages (Append-Only Audit Trail)
         match /messages/{messageId} {
-          allow get: if isValidId(ownerId) && isValidId(conversationId) && isValidId(messageId) && (isOwner(ownerId) || isAdmin());
-          allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+          allow get: if isValidId(tenantId) && isValidId(conversationId) && isValidId(messageId) && (isTenantMember(tenantId) || isSuperAdmin());
+          allow list: if isVerifiedUser() && (isSuperAdmin() || (existing().ownerId == tenantId && isTenantMember(tenantId)));
 
           allow create: if isVerifiedUser()
-            && isValidId(ownerId)
+            && isValidId(tenantId)
             && isValidId(conversationId)
             && isValidId(messageId)
-            && request.auth.uid == ownerId
-            && isValidChatMessage(incoming(), ownerId, conversationId)
+            && isValidChatMessage(incoming(), tenantId, conversationId)
             && incoming().createdAt == request.time
-            && exists(/databases/$(database)/documents/workspaces/$(ownerId))
-            && exists(/databases/$(database)/documents/workspaces/$(ownerId)/conversations/$(conversationId));
+            && (isSuperAdmin() || isTenantMember(tenantId))
+            && exists(/databases/$(database)/documents/workspaces/$(tenantId))
+            && exists(/databases/$(database)/documents/workspaces/$(tenantId)/conversations/$(conversationId));
 
           allow update: if false;
-          allow delete: if isValidId(ownerId) && isValidId(conversationId) && isValidId(messageId) && (isOwner(ownerId) || isAdmin());
+          allow delete: if isValidId(tenantId) && isValidId(conversationId) && isValidId(messageId) && (isTenantMember(tenantId) || isSuperAdmin());
         }
       }
 
       // Subcollection: Appointments (Google Calendar Sync)
       match /appointments/{appointmentId} {
-        allow get: if isValidId(ownerId) && isValidId(appointmentId) && (isOwner(ownerId) || isAdmin());
-        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && request.auth.uid == ownerId;
+        allow get: if isValidId(tenantId) && isValidId(appointmentId) && (isTenantMember(tenantId) || isSuperAdmin());
+        allow list: if isVerifiedUser() && (isSuperAdmin() || (existing().ownerId == tenantId && isTenantMember(tenantId)));
 
         allow create: if isVerifiedUser()
-          && isValidId(ownerId)
+          && isValidId(tenantId)
           && isValidId(appointmentId)
-          && request.auth.uid == ownerId
-          && isValidAppointment(incoming(), ownerId)
+          && isValidAppointment(incoming(), tenantId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(ownerId));
+          && (isSuperAdmin() || isTenantMember(tenantId))
+          && exists(/databases/$(database)/documents/workspaces/$(tenantId));
 
         allow update: if isVerifiedUser()
-          && isValidId(ownerId)
+          && isValidId(tenantId)
           && isValidId(appointmentId)
-          && isValidAppointment(incoming(), ownerId)
+          && isValidAppointment(incoming(), tenantId)
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            isSuperAdmin() ||
             (
-              isOwner(ownerId)
+              isTenantMember(tenantId)
               && existing().status != 'cancelado'
-              && exists(/databases/$(database)/documents/workspaces/$(ownerId))
+              && exists(/databases/$(database)/documents/workspaces/$(tenantId))
               && (
                 // Action: Confirm appointment with Google Calendar event ID
                 incoming().diff(existing()).affectedKeys().hasOnly([
@@ -369,7 +592,7 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if isValidId(ownerId) && isValidId(appointmentId) && (isOwner(ownerId) || isAdmin());
+        allow delete: if isValidId(tenantId) && isValidId(appointmentId) && (isTenantMember(tenantId) || isSuperAdmin());
       }
     }
   }

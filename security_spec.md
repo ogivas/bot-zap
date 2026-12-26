@@ -1,23 +1,22 @@
-# Security Specification — AtendeZap Firestore Rules
+# AtendeZap Multi-Tenant SaaS Security Specification (Phase 0)
 
 ## 1. Data Invariants
-1. **Strict Owner Isolation (PII Protection)**: Every workspace (`/workspaces/{ownerId}`) and all nested subcollections (`knowledge`, `conversations`, `messages`, `appointments`) contain business and customer PII (`customerPhone`, `customerEmail`). Only the verified workspace owner (`request.auth.uid == ownerId && request.auth.token.email_verified == true`) or a verified admin may read or write them.
-2. **Master Gate Relational Integrity**: No `knowledge`, `conversation`, `message`, or `appointment` document may be created unless its parent `/workspaces/{ownerId}` document exists, and no `message` may be created unless its parent `/workspaces/{ownerId}/conversations/{conversationId}` exists.
-3. **Immutable Audit Trail**: `ChatMessage` documents are append-only (`allow update: if false`). Ownership (`ownerId`) and creation timestamps (`createdAt`) are immutable across all collections.
-4. **Temporal Integrity**: `createdAt` must equal `request.time` on creation; `updatedAt` must equal `request.time` on updates.
-5. **Terminal State Locking**: Once a `Conversation` reaches `status == 'encerrado'` or an `Appointment` reaches `status == 'cancelado'`, subsequent non-admin updates are blocked.
-6. **Bounded Payloads & Strict Keys**: Every write validates exact key sets (`hasAll`/`hasOnly` on create, `affectedKeys().hasOnly(...)` on update), strict string `.size()` bounds, bounded array sizes (`qualificationQuestions.size() <= 8`), and strict path ID regex (`^[a-zA-Z0-9_\-]+$`).
+1. **Strict Super Admin Identity**: Only verified Google accounts with `email == 'alexalvesbarbosaadd@gmail.com'` and `email_verified == true` hold Super Admin privileges (`platformConfig` writes, listing/managing all `tenants`, granting unlimited access, blocking/unblocking companies).
+2. **Tenant Isolation**: Every company owns a distinct `tenantId`. Operational workspace collections (`/workspaces/{tenantId}/**`) are strictly accessible only to the verified user whose `/userMemberships/{uid}.tenantId == tenantId` (or legacy `tenantId == request.auth.uid`) or the Super Admin. Company A can never read, list, create, update, or delete Company B's data.
+3. **Atomic Registration & Anti-Escalation**: Creating a `/userMemberships/{uid}` requires `existsAfter(/tenants/{tenantId})` with `ownerUid == request.auth.uid`, forbids self-assigning `role: 'super_admin'`, and enforces `unlimitedAccess == false` and bounded `accessExpiresAtMs` matching `platformConfig/billing.trialDays` on self-registration.
+4. **Strict Billing Boundaries**: Tenant owners cannot self-grant `unlimitedAccess: true`, cannot bypass `status == 'blocked'`, cannot alter `ownerUid`/`tenantId`/`createdAt`, and can only update billing fields with a non-empty distinct `lastPaymentId` and bounded expiration delta.
+5. **Immutable Audit Trails & Timestamps**: All `createdAt`/`updatedAt` timestamps must match `request.time`; chat messages under `/messages/{messageId}` remain append-only (`update: if false`).
 
-## 2. The "Dirty Dozen" Adversarial Payloads
-1. **Cross-Tenant PII Read**: Authenticated user B attempts `get` on `/workspaces/userA/conversations/conv1`. Expected: `PERMISSION_DENIED`.
-2. **Unverified Email Spoofing**: User with matching admin email (`alexalvesbarbosaadd@gmail.com`) but `email_verified: false` attempts write. Expected: `PERMISSION_DENIED`.
-3. **Identity Spoofing on Create**: User A creates `/workspaces/userA/conversations/conv1` with `ownerId: "userB"`. Expected: `PERMISSION_DENIED`.
-4. **Shadow Ghost Field Injection**: User A creates `/workspaces/userA/knowledge/k1` with extra key `isSystemVerified: true`. Expected: `PERMISSION_DENIED`.
-5. **Orphaned Subcollection Write**: User A creates `/workspaces/userA/conversations/conv1/messages/m1` when parent conversation does not exist. Expected: `PERMISSION_DENIED`.
-6. **ID Poisoning Attack**: User A attempts create on `/workspaces/userA/knowledge/bad$id..with..chars` or >128-char ID. Expected: `PERMISSION_DENIED`.
-7. **Array Overflow Attack**: User A writes `qualificationQuestions` with 25 entries (> max 8) or non-string element. Expected: `PERMISSION_DENIED`.
-8. **Value Poisoning on Allowed Update Key**: User A updates `Conversation.customerName` with a 500-char string or boolean. Expected: `PERMISSION_DENIED`.
-9. **Client Timestamp Forgery**: User A creates a `ChatMessage` with `createdAt` set to a past timestamp instead of `request.time`. Expected: `PERMISSION_DENIED`.
-10. **Terminal State Bypass**: Non-admin user updates a `Conversation` whose existing `status` is `'encerrado'`. Expected: `PERMISSION_DENIED`.
-11. **Immutable Field Tampering**: User A updates `Conversation.createdAt` or `Conversation.ownerId`. Expected: `PERMISSION_DENIED`.
-12. **Blanket List Query Scraping**: User B runs `list` on `/workspaces/userA/conversations`. Expected: `PERMISSION_DENIED`.
+## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
+1. **Non-SuperAdmin writing `/platformConfig/billing`**: Regular tenant tries to set `price30d: 0.01` or `trialDays: 999`.
+2. **Cross-Tenant Read**: Tenant A tries `get(/workspaces/tenant_B/conversations/conv_1)`.
+3. **Cross-Tenant List**: Tenant A tries `list(/workspaces/tenant_B/knowledge)` without matching `ownerId` and membership.
+4. **Self-Assigned Super Admin Role**: New user tries creating `/userMemberships/{uid}` with `role: 'super_admin'`.
+5. **Membership Hijacking**: Attacker tries creating `/userMemberships/{attackerUid}` pointing to `tenantId: 'tenant_victim'`.
+6. **Self-Granted Unlimited Access**: Tenant tries creating `/tenants/{tenantId}` with `unlimitedAccess: true`.
+7. **Forged 10-Year Free Trial**: New tenant tries creating `/tenants/{tenantId}` with `accessExpiresAtMs: request.time + 3650 days` when `trialDays == 7`.
+8. **Blocked Tenant Self-Unblock**: Blocked tenant (`status: 'blocked'`) tries updating `status: 'active'` or clearing `blockedReason`.
+9. **Shadow Field Injection**: Tenant updates `/tenants/{tenantId}` with extra ghost field `isSuperAdmin: true`.
+10. **Email Spoofing (Unverified)**: Request with `email: 'alexalvesbarbosaadd@gmail.com'` and `email_verified: false` tries reading `/tenants`.
+11. **ID Poisoning**: Document creation with 200-char or invalid-character `tenantId: '../admin'`.
+12. **Timestamp Forgery**: Document creation with client-forged `createdAt` not equal to `request.time`.

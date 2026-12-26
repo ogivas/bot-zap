@@ -83,13 +83,13 @@ function formatShortTime(ts: unknown): string {
 function statusMeta(status: ConversationStatus): { label: string; color: string } {
   switch (status) {
     case 'transbordo':
-      return { label: 'Transbordo humano', color: 'text-amber-700' };
+      return { label: 'Transbordo humano', color: 'text-amber-700 dark:text-amber-400' };
     case 'agendado':
-      return { label: 'Agendado', color: 'text-emerald-700' };
+      return { label: 'Agendado', color: 'text-emerald-700 dark:text-emerald-400' };
     case 'encerrado':
-      return { label: 'Encerrado', color: 'text-slate-500' };
+      return { label: 'Encerrado', color: 'text-slate-500 dark:text-slate-400' };
     default:
-      return { label: 'IA ativa', color: 'text-teal-700' };
+      return { label: 'IA ativa', color: 'text-teal-700 dark:text-teal-400' };
   }
 }
 
@@ -251,12 +251,12 @@ export function ConversationsView({
 
   if (conversations.length === 0) {
     return (
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-12 text-center space-y-4 shadow-xs">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-12 text-center space-y-4 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
           <MessageSquare className="w-6 h-6" />
         </div>
-        <h2 className="text-lg font-bold text-slate-900">Nenhuma conversa no histórico ainda</h2>
-        <p className="text-sm text-slate-600 max-w-md mx-auto">
+        <h2 className="text-lg font-bold text-slate-900 dark:text-white">Nenhuma conversa no histórico ainda</h2>
+        <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
           Teste o bot no Simulador WhatsApp ou conecte a API oficial da Meta para ver todas as conversas,
           leads qualificados e controles de transbordo humano aqui.
         </p>
@@ -274,8 +274,8 @@ export function ConversationsView({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Column 1: Conversation List */}
-      <div className="lg:col-span-3 bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col max-h-[760px] shadow-xs">
-        <div className="p-3.5 border-b border-slate-200/80 space-y-3">
+      <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col max-h-[760px] shadow-xs">
+        <div className="p-3.5 border-b border-slate-200/80 dark:border-slate-800 space-y-3">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -283,11 +283,11 @@ export function ConversationsView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar contato ou serviço..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
-          <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl">
+          <div className="flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
             {FILTER_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -296,7 +296,7 @@ export function ConversationsView({
                 className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                   filter === opt.id
                     ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {opt.label}
@@ -305,7 +305,7 @@ export function ConversationsView({
           </div>
         </div>
 
-        <div className="overflow-y-auto divide-y divide-slate-100 flex-1">
+        <div className="overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 flex-1">
           {filtered.length === 0 ? (
             <p className="p-6 text-xs text-slate-500 text-center">
               Nenhuma conversa corresponde a este filtro.
@@ -320,7 +320,9 @@ export function ConversationsView({
                   type="button"
                   onClick={() => onSelectConversation(conv.id)}
                   className={`w-full text-left px-3.5 py-3 transition-colors flex items-start gap-3 ${
-                    isSelected ? 'bg-emerald-50/80' : 'hover:bg-slate-50'
+                    isSelected
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/40'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   <span
@@ -332,17 +334,17 @@ export function ConversationsView({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900 truncate">
+                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {conv.customerName}
                       </span>
                       <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
                         {conv.messageCount}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       <span className={`font-semibold ${meta.color}`}>{meta.label}</span>
                     </div>
-                    <p className="text-xs text-slate-600 truncate mt-1">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate mt-1">
                       {conv.lastMessagePreview || 'Sem mensagens'}
                     </p>
                   </div>
@@ -354,10 +356,10 @@ export function ConversationsView({
       </div>
 
       {/* Column 2: Active Message Thread */}
-      <div className="lg:col-span-6 bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col h-[760px] shadow-xs">
+      <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col h-[760px] shadow-xs">
         {activeConv ? (
           <>
-            <div className="px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 bg-white">
+            <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900">
               <div className="flex items-center gap-3 min-w-0">
                 <span
                   className={`w-9 h-9 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${getAvatarTone(
@@ -367,10 +369,10 @@ export function ConversationsView({
                   {getInitials(activeConv.customerName)}
                 </span>
                 <div className="min-w-0">
-                  <h2 className="text-base font-bold text-slate-900 truncate">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
                     {activeConv.customerName}
                   </h2>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     <span className="font-mono tabular-nums">{activeConv.customerPhone}</span>
                     <span aria-hidden="true">·</span>
                     <span className={`font-semibold ${statusMeta(activeConv.status).color}`}>
@@ -385,7 +387,7 @@ export function ConversationsView({
                   <button
                     type="button"
                     onClick={handleTakeOver}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 dark:hover:bg-amber-900/70 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     Assumir humano
@@ -395,7 +397,7 @@ export function ConversationsView({
                   <button
                     type="button"
                     onClick={handleReturnToAI}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-100 hover:bg-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 dark:hover:bg-emerald-900/70 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Bot className="w-3.5 h-3.5" />
                     Devolver para IA
@@ -405,7 +407,7 @@ export function ConversationsView({
                   <button
                     type="button"
                     onClick={handleCloseConversation}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     Encerrar
@@ -415,15 +417,15 @@ export function ConversationsView({
             </div>
 
             {activeConv.status === 'transbordo' && activeConv.handoffReason && (
-              <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-950">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+              <div className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/70 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-200">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" />
                 <span>
                   <strong>Motivo do transbordo:</strong> {activeConv.handoffReason}
                 </span>
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#EFEAE2]">
+            <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#EFEAE2] dark:bg-[#0B141A]">
               {messages.map((msg) => {
                 if (msg.sender === 'system') {
                   return (
@@ -477,19 +479,19 @@ export function ConversationsView({
             </div>
 
             {activeConv.status === 'encerrado' ? (
-              <div className="px-5 py-4 border-t border-slate-200 bg-slate-50 text-xs text-slate-500 text-center">
+              <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs text-slate-500 dark:text-slate-400 text-center">
                 Esta conversa foi encerrada.
               </div>
             ) : (
-              <form onSubmit={handleSendHumanReply} className="p-3.5 border-t border-slate-200 bg-[#F0F2F5] space-y-2">
-                {actionFeedback && <p className="text-xs text-emerald-800">{actionFeedback}</p>}
+              <form onSubmit={handleSendHumanReply} className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-[#F0F2F5] dark:bg-slate-900 space-y-2">
+                {actionFeedback && <p className="text-xs text-emerald-800 dark:text-emerald-400">{actionFeedback}</p>}
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="Responder como atendente humano..."
-                    className="flex-1 px-4 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    className="flex-1 px-4 py-2.5 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   />
                   <button
                     type="submit"
@@ -504,25 +506,25 @@ export function ConversationsView({
             )}
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-center p-8 text-sm text-slate-500">
+          <div className="flex-1 flex items-center justify-center p-8 text-sm text-slate-500 dark:text-slate-400">
             Selecione uma conversa ao lado para visualizar o histórico.
           </div>
         )}
       </div>
 
       {/* Column 3: Lead Qualification & Google Calendar Actions */}
-      <div className="lg:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-5 space-y-6 shadow-xs">
+      <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 space-y-6 shadow-xs">
         {activeConv ? (
           <>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Qualificação do lead</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Qualificação do lead</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Coletado pela IA e editável pela sua equipe.
               </p>
 
               <form onSubmit={handleSaveLead} className="mt-4 space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Etapa</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Etapa</label>
                   <select
                     value={leadForm.qualificationStage}
                     disabled={activeConv.status === 'encerrado'}
@@ -532,7 +534,7 @@ export function ConversationsView({
                         qualificationStage: e.target.value as QualificationStage,
                       }))
                     }
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl"
                   >
                     <option value="novo">Novo contato</option>
                     <option value="em_qualificacao">Em qualificação</option>
@@ -541,58 +543,58 @@ export function ConversationsView({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Nome</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Nome</label>
                   <input
                     type="text"
                     value={leadForm.customerName}
                     disabled={activeConv.status === 'encerrado'}
                     onChange={(e) => setLeadForm((f) => ({ ...f, customerName: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">E-mail</label>
                   <input
                     type="email"
                     value={leadForm.customerEmail}
                     disabled={activeConv.status === 'encerrado'}
                     onChange={(e) => setLeadForm((f) => ({ ...f, customerEmail: e.target.value }))}
                     placeholder="cliente@empresa.com.br"
-                    className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Empresa</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Empresa</label>
                   <input
                     type="text"
                     value={leadForm.companyName}
                     disabled={activeConv.status === 'encerrado'}
                     onChange={(e) => setLeadForm((f) => ({ ...f, companyName: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Interesse</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Interesse</label>
                   <input
                     type="text"
                     value={leadForm.serviceInterest}
                     disabled={activeConv.status === 'encerrado'}
                     onChange={(e) => setLeadForm((f) => ({ ...f, serviceInterest: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Prazo / Orçamento</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Prazo / Orçamento</label>
                   <input
                     type="text"
                     value={leadForm.budgetOrUrgency}
                     disabled={activeConv.status === 'encerrado'}
                     onChange={(e) => setLeadForm((f) => ({ ...f, budgetOrUrgency: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl"
                   />
                 </div>
 
@@ -600,7 +602,7 @@ export function ConversationsView({
                   <button
                     type="submit"
                     disabled={savingLead}
-                    className="w-full py-2 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors"
+                    className="w-full py-2 text-xs font-semibold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 rounded-xl transition-colors"
                   >
                     {savingLead ? 'Salvando...' : 'Salvar dados do lead'}
                   </button>
@@ -608,15 +610,18 @@ export function ConversationsView({
               </form>
             </div>
 
-            <div className="pt-5 border-t border-slate-200 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Google Agenda</h3>
+            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Google Agenda</h3>
 
               {linkedAppointments.length > 0 ? (
                 <div className="space-y-3">
                   {linkedAppointments.map((apt) => (
-                    <div key={apt.id} className="p-3 bg-sky-50/70 border border-sky-200 rounded-xl space-y-1.5 text-xs">
-                      <p className="font-semibold text-slate-900">{apt.serviceName}</p>
-                      <p className="font-mono tabular-nums text-slate-600">
+                    <div
+                      key={apt.id}
+                      className="p-3 bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/60 rounded-xl space-y-1.5 text-xs"
+                    >
+                      <p className="font-semibold text-slate-900 dark:text-white">{apt.serviceName}</p>
+                      <p className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
                         {new Date(apt.startIso).toLocaleString('pt-BR', {
                           day: '2-digit',
                           month: '2-digit',
@@ -627,10 +632,10 @@ export function ConversationsView({
                       <p
                         className={`font-semibold ${
                           apt.status === 'confirmado'
-                            ? 'text-emerald-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : apt.status === 'cancelado'
-                              ? 'text-slate-500'
-                              : 'text-amber-700'
+                              ? 'text-slate-500 dark:text-slate-400'
+                              : 'text-amber-700 dark:text-amber-400'
                         }`}
                       >
                         {apt.status === 'confirmado'
@@ -653,14 +658,14 @@ export function ConversationsView({
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">Nenhuma reunião vinculada ainda.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Nenhuma reunião vinculada ainda.</p>
               )}
 
               {activeConv.status !== 'encerrado' && (
                 <button
                   type="button"
                   onClick={() => onScheduleForConversation(activeConv)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-sky-900 bg-sky-100 hover:bg-sky-200 rounded-xl transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-sky-900 dark:text-sky-200 bg-sky-100 dark:bg-sky-950/60 hover:bg-sky-200 dark:hover:bg-sky-900/70 rounded-xl transition-colors"
                 >
                   <CalendarPlus className="w-3.5 h-3.5" />
                   Agendar reunião

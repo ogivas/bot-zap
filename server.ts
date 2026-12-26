@@ -2106,6 +2106,525 @@ async function startServer() {
   );
 
   // =========================================================================
+  // 3.5. Mercado Pago Billing Routes (Pix, Recurring Card & One-time Checkout)
+  // =========================================================================
+
+  const ALLOWED_BILLING_PERIODS = new Set([15, 30, 90, 365]);
+  const SUPER_ADMIN_SERVER_EMAIL = 'alexalvesbarbosaadd@gmail.com';
+
+  function getBaseAppUrl(req: Request): string {
+    const raw = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).trim();
+    return raw.replace(/\/+$/, '');
+  }
+
+  function parseExternalRef(ref: string | undefined | null): {
+    tenantId: string;
+    periodDays: number;
+    uid: string;
+    orderId: string;
+  } | null {
+    if (!ref || typeof ref !== 'string') return null;
+    const parts = ref.split('|');
+    if (parts.length < 5 || parts[0] !== 'az') return null;
+    const periodDays = Number(parts[2]);
+    if (!ALLOWED_BILLING_PERIODS.has(periodDays)) return null;
+    return {
+      tenantId: parts[1],
+      periodDays,
+      uid: parts[3],
+      orderId: parts[4],
+    };
+  }
+
+  app.get(
+    '/api/billing/config-status',
+    verifyFirebaseIdToken,
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({
+        configured: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()),
+      });
+    }
+  );
+
+  app.post(
+    '/api/billing/checkout',
+    verifyFirebaseIdToken,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const mpToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+      if (!mpToken) {
+        res.status(503).json({
+          error:
+            'Mercado Pago ainda não configurado no servidor. Adicione a variável MERCADOPAGO_ACCESS_TOKEN nas configurações do servidor.',
+        });
+        return;
+      }
+
+      const { tenantId, periodDays, method, amount, planTitle, payerEmail, payerName } = req.body as {
+        tenantId?: string;
+        periodDays?: number;
+        method?: 'pix' | 'card_recurring' | 'card_once';
+        amount?: number;
+        planTitle?: string;
+        payerEmail?: string;
+        payerName?: string;
+      };
+
+      const safeTenantId = typeof tenantId === 'string' ? tenantId.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(safeTenantId)) {
+        res.status(400).json({ error: 'Identificador da empresa inválido.' });
+        return;
+      }
+
+      const safePeriod = Number(periodDays);
+      if (!ALLOWED_BILLING_PERIODS.has(safePeriod)) {
+        res.status(400).json({ error: 'Período de plano inválido (use 15, 30, 90 ou 365 dias).' });
+        return;
+      }
+
+      if (method !== 'pix' && method !== 'card_recurring' && method !== 'card_once') {
+        res.status(400).json({ error: 'Forma de pagamento inválida.' });
+        return;
+      }
+
+      if (method === 'card_recurring' && safePeriod !== 30) {
+        res.status(400).json({ error: 'Assinatura recorrente no cartão está disponível apenas no plano de 30 dias.' });
+        return;
+      }
+
+      const safeAmount = Math.round(Number(amount) * 100) / 100;
+      if (!Number.isFinite(safeAmount) || safeAmount < 1 || safeAmount > 100_000) {
+        res.status(400).json({ error: 'Valor do plano inválido.' });
+        return;
+      }
+
+      const safeEmail =
+        typeof payerEmail === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payerEmail.trim())
+          ? payerEmail.trim()
+          : req.authEmail || 'cliente@atendezap.com.br';
+      const safeName =
+        typeof payerName === 'string' && payerName.trim() ? payerName.trim().slice(0, 80) : 'Cliente AtendeZap';
+      const safeTitle =
+        typeof planTitle === 'string' && planTitle.trim()
+          ? planTitle.trim().slice(0, 120)
+          : `AtendeZap - Plano ${safePeriod} dias`;
+
+      const orderId = `ord_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      const externalReference = `az|${safeTenantId}|${safePeriod}|${req.authUid!}|${orderId}`;
+      const baseUrl = getBaseAppUrl(req);
+
+      try {
+        if (method === 'pix') {
+          const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+          const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${mpToken}`,
+              'Content-Type': 'application/json',
+              'X-Idempotency-Key': orderId,
+            },
+            body: JSON.stringify({
+              transaction_amount: safeAmount,
+              description: safeTitle,
+              payment_method_id: 'pix',
+              external_reference: externalReference,
+              date_of_expiration: expiresAt,
+              payer: {
+                email: safeEmail,
+                first_name: safeName.split(' ')[0] || 'Cliente',
+              },
+            }),
+          });
+
+          const mpData = (await mpRes.json().catch(() => ({}))) as {
+            id?: number | string;
+            status?: string;
+            message?: string;
+            point_of_interaction?: {
+              transaction_data?: {
+                qr_code?: string;
+                qr_code_base64?: string;
+                ticket_url?: string;
+              };
+            };
+          };
+
+          if (!mpRes.ok || !mpData.id) {
+            res.status(502).json({
+              error: mpData.message || `Mercado Pago recusou a criação do Pix (${mpRes.status}).`,
+            });
+            return;
+          }
+
+          const txData = mpData.point_of_interaction?.transaction_data;
+          res.json({
+            orderId,
+            method: 'pix',
+            periodDays: safePeriod,
+            amount: safeAmount,
+            externalReference,
+            status: mpData.status || 'pending',
+            mpPaymentId: String(mpData.id),
+            qrCode: txData?.qr_code || '',
+            qrCodeBase64: txData?.qr_code_base64 || '',
+            ticketUrl: txData?.ticket_url || '',
+            expiresAt,
+          });
+          return;
+        }
+
+        if (method === 'card_recurring') {
+          const mpRes = await fetch('https://api.mercadopago.com/preapproval', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${mpToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              reason: `${safeTitle} (Recorrente Mensal)`,
+              external_reference: externalReference,
+              payer_email: safeEmail,
+              auto_recurring: {
+                frequency: 1,
+                frequency_type: 'months',
+                transaction_amount: safeAmount,
+                currency_id: 'BRL',
+              },
+              back_url: `${baseUrl}/?billing_return=recurring&ref=${encodeURIComponent(externalReference)}`,
+              status: 'pending',
+            }),
+          });
+
+          const mpData = (await mpRes.json().catch(() => ({}))) as {
+            id?: string;
+            init_point?: string;
+            status?: string;
+            message?: string;
+          };
+
+          if (!mpRes.ok || !mpData.id || !mpData.init_point) {
+            res.status(502).json({
+              error: mpData.message || `Erro ao iniciar assinatura recorrente (${mpRes.status}).`,
+            });
+            return;
+          }
+
+          res.json({
+            orderId,
+            method: 'card_recurring',
+            periodDays: 30,
+            amount: safeAmount,
+            externalReference,
+            status: mpData.status || 'pending',
+            mpPreapprovalId: mpData.id,
+            checkoutUrl: mpData.init_point,
+          });
+          return;
+        }
+
+        // method === 'card_once' (Mercado Pago Checkout Pro)
+        const returnUrl = `${baseUrl}/?billing_return=card&ref=${encodeURIComponent(externalReference)}`;
+        const mpRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${mpToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            items: [
+              {
+                title: safeTitle,
+                quantity: 1,
+                unit_price: safeAmount,
+                currency_id: 'BRL',
+              },
+            ],
+            payer: {
+              email: safeEmail,
+              name: safeName,
+            },
+            external_reference: externalReference,
+            payment_methods: {
+              excluded_payment_types: [{ id: 'ticket' }],
+            },
+            back_urls: {
+              success: returnUrl,
+              pending: returnUrl,
+              failure: returnUrl,
+            },
+            auto_return: 'approved',
+          }),
+        });
+
+        const mpData = (await mpRes.json().catch(() => ({}))) as {
+          id?: string;
+          init_point?: string;
+          message?: string;
+        };
+
+        if (!mpRes.ok || !mpData.init_point) {
+          res.status(502).json({
+            error: mpData.message || `Erro ao gerar checkout do cartão (${mpRes.status}).`,
+          });
+          return;
+        }
+
+        res.json({
+          orderId,
+          method: 'card_once',
+          periodDays: safePeriod,
+          amount: safeAmount,
+          externalReference,
+          status: 'pending',
+          checkoutUrl: mpData.init_point,
+        });
+      } catch (err) {
+        console.error('[Billing] Erro ao criar checkout Mercado Pago:', err);
+        res.status(502).json({ error: 'Falha de comunicação com o Mercado Pago.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/billing/status',
+    verifyFirebaseIdToken,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const mpToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+      if (!mpToken) {
+        res.status(503).json({ error: 'MERCADOPAGO_ACCESS_TOKEN não configurado no servidor.' });
+        return;
+      }
+
+      const method = typeof req.query.method === 'string' ? req.query.method.trim() : 'pix';
+      const paymentId = typeof req.query.paymentId === 'string' ? req.query.paymentId.trim() : '';
+      const preapprovalId =
+        typeof req.query.preapprovalId === 'string' ? req.query.preapprovalId.trim() : '';
+      const externalReference =
+        typeof req.query.externalReference === 'string' ? req.query.externalReference.trim() : '';
+      const tenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+
+      const isSuperAdmin = req.authEmail === SUPER_ADMIN_SERVER_EMAIL;
+
+      try {
+        if (method === 'card_recurring' && preapprovalId) {
+          if (!/^[a-zA-Z0-9_-]{4,128}$/.test(preapprovalId)) {
+            res.status(400).json({ error: 'ID de assinatura inválido.' });
+            return;
+          }
+          const mpRes = await fetch(
+            `https://api.mercadopago.com/preapproval/${encodeURIComponent(preapprovalId)}`,
+            { headers: { Authorization: `Bearer ${mpToken}` } }
+          );
+          if (!mpRes.ok) {
+            res.status(502).json({ error: 'Não foi possível consultar a assinatura no Mercado Pago.' });
+            return;
+          }
+          const data = (await mpRes.json()) as {
+            id?: string;
+            status?: string;
+            external_reference?: string;
+            auto_recurring?: { transaction_amount?: number };
+          };
+          const parsed = parseExternalRef(data.external_reference);
+          if (
+            !parsed ||
+            (tenantId && parsed.tenantId !== tenantId) ||
+            (!isSuperAdmin && parsed.uid !== req.authUid)
+          ) {
+            res.status(403).json({ error: 'Assinatura não pertence a esta conta.' });
+            return;
+          }
+          res.json({
+            approved: data.status === 'authorized',
+            status: data.status || 'pending',
+            mpPaymentId: data.id || preapprovalId,
+            mpSubscriptionId: data.id || preapprovalId,
+            periodDays: parsed.periodDays,
+            amount: Number(data.auto_recurring?.transaction_amount || 0),
+          });
+          return;
+        }
+
+        if (paymentId) {
+          if (!/^\d{4,32}$/.test(paymentId)) {
+            res.status(400).json({ error: 'ID de pagamento inválido.' });
+            return;
+          }
+          const mpRes = await fetch(
+            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+            { headers: { Authorization: `Bearer ${mpToken}` } }
+          );
+          if (!mpRes.ok) {
+            res.status(502).json({ error: 'Não foi possível consultar o pagamento no Mercado Pago.' });
+            return;
+          }
+          const data = (await mpRes.json()) as {
+            id?: number | string;
+            status?: string;
+            external_reference?: string;
+            transaction_amount?: number;
+          };
+          const parsed = parseExternalRef(data.external_reference);
+          if (
+            !parsed ||
+            (tenantId && parsed.tenantId !== tenantId) ||
+            (!isSuperAdmin && parsed.uid !== req.authUid)
+          ) {
+            res.status(403).json({ error: 'Pagamento não pertence a esta conta.' });
+            return;
+          }
+          res.json({
+            approved: data.status === 'approved',
+            status: data.status || 'pending',
+            mpPaymentId: String(data.id || paymentId),
+            mpSubscriptionId: '',
+            periodDays: parsed.periodDays,
+            amount: Number(data.transaction_amount || 0),
+          });
+          return;
+        }
+
+        if (externalReference) {
+          const parsedReqRef = parseExternalRef(externalReference);
+          if (
+            !parsedReqRef ||
+            (tenantId && parsedReqRef.tenantId !== tenantId) ||
+            (!isSuperAdmin && parsedReqRef.uid !== req.authUid)
+          ) {
+            res.status(403).json({ error: 'Referência de cobrança inválida para esta conta.' });
+            return;
+          }
+
+          if (method === 'card_recurring') {
+            const searchUrl = new URL('https://api.mercadopago.com/preapproval/search');
+            searchUrl.searchParams.set('external_reference', externalReference);
+            const mpRes = await fetch(searchUrl.toString(), {
+              headers: { Authorization: `Bearer ${mpToken}` },
+            });
+            const data = (await mpRes.json().catch(() => ({}))) as {
+              results?: Array<{
+                id?: string;
+                status?: string;
+                auto_recurring?: { transaction_amount?: number };
+              }>;
+            };
+            const first = data.results?.[0];
+            res.json({
+              approved: first?.status === 'authorized',
+              status: first?.status || 'pending',
+              mpPaymentId: first?.id || '',
+              mpSubscriptionId: first?.id || '',
+              periodDays: parsedReqRef.periodDays,
+              amount: Number(first?.auto_recurring?.transaction_amount || 0),
+            });
+            return;
+          }
+
+          const searchUrl = new URL('https://api.mercadopago.com/v1/payments/search');
+          searchUrl.searchParams.set('external_reference', externalReference);
+          searchUrl.searchParams.set('sort', 'date_created');
+          searchUrl.searchParams.set('criteria', 'desc');
+          const mpRes = await fetch(searchUrl.toString(), {
+            headers: { Authorization: `Bearer ${mpToken}` },
+          });
+          const data = (await mpRes.json().catch(() => ({}))) as {
+            results?: Array<{
+              id?: number | string;
+              status?: string;
+              transaction_amount?: number;
+            }>;
+          };
+          const approvedPayment = data.results?.find((p) => p.status === 'approved');
+          const latest = approvedPayment ?? data.results?.[0];
+          res.json({
+            approved: Boolean(approvedPayment),
+            status: latest?.status || 'pending',
+            mpPaymentId: latest?.id ? String(latest.id) : '',
+            mpSubscriptionId: '',
+            periodDays: parsedReqRef.periodDays,
+            amount: Number(latest?.transaction_amount || 0),
+          });
+          return;
+        }
+
+        res.status(400).json({ error: 'Informe paymentId, preapprovalId ou externalReference.' });
+      } catch (err) {
+        console.error('[Billing] Erro ao verificar status no Mercado Pago:', err);
+        res.status(502).json({ error: 'Falha ao consultar status no Mercado Pago.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/billing/cancel-subscription',
+    verifyFirebaseIdToken,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const mpToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+      if (!mpToken) {
+        res.status(503).json({ error: 'MERCADOPAGO_ACCESS_TOKEN não configurado no servidor.' });
+        return;
+      }
+
+      const { preapprovalId, tenantId } = req.body as {
+        preapprovalId?: string;
+        tenantId?: string;
+      };
+
+      const safePreapprovalId = typeof preapprovalId === 'string' ? preapprovalId.trim() : '';
+      const safeTenantId = typeof tenantId === 'string' ? tenantId.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{4,128}$/.test(safePreapprovalId)) {
+        res.status(400).json({ error: 'ID de assinatura inválido.' });
+        return;
+      }
+
+      const isSuperAdmin = req.authEmail === SUPER_ADMIN_SERVER_EMAIL;
+
+      try {
+        const lookupRes = await fetch(
+          `https://api.mercadopago.com/preapproval/${encodeURIComponent(safePreapprovalId)}`,
+          { headers: { Authorization: `Bearer ${mpToken}` } }
+        );
+        if (!lookupRes.ok) {
+          res.status(404).json({ error: 'Assinatura não encontrada no Mercado Pago.' });
+          return;
+        }
+        const lookupData = (await lookupRes.json()) as { external_reference?: string };
+        const parsed = parseExternalRef(lookupData.external_reference);
+        if (
+          !parsed ||
+          (safeTenantId && parsed.tenantId !== safeTenantId) ||
+          (!isSuperAdmin && parsed.uid !== req.authUid)
+        ) {
+          res.status(403).json({ error: 'Sem permissão para cancelar esta assinatura.' });
+          return;
+        }
+
+        const cancelRes = await fetch(
+          `https://api.mercadopago.com/preapproval/${encodeURIComponent(safePreapprovalId)}`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${mpToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ status: 'cancelled' }),
+          }
+        );
+
+        if (!cancelRes.ok) {
+          const text = await cancelRes.text();
+          res.status(502).json({ error: `Erro ao cancelar renovação: ${text.slice(0, 180)}` });
+          return;
+        }
+
+        res.json({ cancelled: true });
+      } catch (err) {
+        console.error('[Billing] Erro ao cancelar assinatura:', err);
+        res.status(502).json({ error: 'Falha ao cancelar assinatura no Mercado Pago.' });
+      }
+    }
+  );
+
+  // =========================================================================
   // 4. Vite Dev Middleware / Static Production Assets
   // =========================================================================
 
