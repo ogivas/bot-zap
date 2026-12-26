@@ -2045,8 +2045,61 @@ async function startServer() {
     });
   }
 
+  const ensureWhatsAppWabaSubscribed = async () => {
+    const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+    if (!token) return;
+
+    try {
+      const wabaIds = new Set<string>();
+      const envWaba = process.env.WHATSAPP_WABA_ID?.trim();
+      if (envWaba) wabaIds.add(envWaba);
+
+      const debugRes = await fetch(
+        `https://graph.facebook.com/v22.0/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(token)}`
+      );
+      if (debugRes.ok) {
+        const debugJson = (await debugRes.json()) as {
+          data?: {
+            granular_scopes?: Array<{ scope?: string; target_ids?: string[] }>;
+          };
+        };
+        for (const gs of debugJson.data?.granular_scopes ?? []) {
+          if (gs.scope?.includes('whatsapp_business') && Array.isArray(gs.target_ids)) {
+            for (const id of gs.target_ids) {
+              if (id && /^\d+$/.test(id)) wabaIds.add(id);
+            }
+          }
+        }
+      }
+
+      if (wabaIds.size === 0) {
+        console.log('[WhatsApp Webhook] Nenhuma WABA encontrada automaticamente no token (configure WHATSAPP_WABA_ID se necessário).');
+        return;
+      }
+
+      for (const wabaId of wabaIds) {
+        const subRes = await fetch(
+          `https://graph.facebook.com/v22.0/${encodeURIComponent(wabaId)}/subscribed_apps`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+        const subText = await subRes.text();
+        if (subRes.ok) {
+          console.log(`[WhatsApp Webhook] Conta WhatsApp (WABA ${wabaId}) inscrita no app com sucesso!`, subText.slice(0, 120));
+        } else {
+          console.error(`[WhatsApp Webhook] Falha ao inscrever WABA ${wabaId} (${subRes.status}):`, subText.slice(0, 220));
+        }
+      }
+    } catch (err) {
+      console.error('[WhatsApp Webhook] Erro ao inscrever WABA automaticamente:', err);
+    }
+  };
+
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`AtendeZap server running on http://0.0.0.0:${PORT}`);
+    void ensureWhatsAppWabaSubscribed();
   });
 }
 
